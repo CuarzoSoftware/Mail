@@ -1,7 +1,6 @@
 #ifndef ML_MESSAGELIST_H
 #define ML_MESSAGELIST_H
 
-#include <App/Still.h>
 #include <Model/Store.h>
 #include <CZ/AK/Nodes/AKCanvas.h>
 #include <CZ/AK/Nodes/AKListView.h>
@@ -20,7 +19,7 @@ namespace ML
  *
  * Several can be selected (Ctrl, Shift), and dragged to a mailbox.
  */
-class MessageList final : public Still<CZ::AKListView>
+class MessageList final : public CZ::AKListView
 {
 public:
     MessageList(CZ::AKNode *parent = nullptr) noexcept;

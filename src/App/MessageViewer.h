@@ -2,7 +2,6 @@
 #define ML_MESSAGEVIEWER_H
 
 #include <App/BodyView.h>
-#include <App/Still.h>
 #include <Model/Files.h>
 #include <CZ/AK/Nodes/AKActivityIndicator.h>
 #include <CZ/AK/Nodes/AKButton.h>
@@ -10,6 +9,7 @@
 #include <CZ/AK/Nodes/AKIconButton.h>
 #include <CZ/AK/Nodes/AKRoundSolidColor.h>
 #include <CZ/AK/Nodes/AKScroll.h>
+#include <CZ/Core/CZDoubleClick.h>
 #include <CZ/AK/Nodes/AKSolidColor.h>
 #include <CZ/AK/Nodes/AKText.h>
 #include <CZ/Core/CZTimer.h>
@@ -46,14 +46,13 @@ public:
     void setPicture(const std::string &data) noexcept;
 protected:
     void pointerButtonEvent(const CZ::CZPointerButtonEvent &e) override;
-    void colorSchemeEvent(const CZ::CZColorSchemeEvent &e) override;
 private:
     CZ::AKFontIcon m_icon { "", 26, this };
     std::unique_ptr<CZ::AKCanvas> m_picture;
     CZ::AKContainer m_texts { YGFlexDirectionColumn, false, this };
     CZ::AKText m_name { "", &m_texts }, m_size { "", &m_texts };
     std::unique_ptr<CZ::AKIconButton> m_remove;
-    CZ::UInt64 m_lastMs { 0 };
+    CZ::CZDoubleClick m_doubleClick;
 };
 
 /// A picture: the whole of it, at most as wide as @p maxWidth.
@@ -114,7 +113,6 @@ public:
     BodyView body { this };
 
 protected:
-    void colorSchemeEvent(const CZ::CZColorSchemeEvent &e) override;
     void pointerButtonEvent(const CZ::CZPointerButtonEvent &e) override;
 
 private:
@@ -201,7 +199,7 @@ private:
     void update() noexcept;
     void pressedIn(MessageCard &card) noexcept;
 
-    Still<> m_scroll { this };
+    CZ::AKScroll m_scroll { this };
     CZ::AKContainer m_page { YGFlexDirectionColumn, false, &m_scroll };
     std::vector<std::unique_ptr<MessageCard>> m_cards;
     CZ::AKContainer m_middle { YGFlexDirectionColumn, false, this };

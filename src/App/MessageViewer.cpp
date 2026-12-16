@@ -5,7 +5,6 @@
 #include <CZ/AK/AKTheme.h>
 #include <CZ/Core/Utils/CZProcess.h>
 #include <CZ/Core/CZTime.h>
-#include <CZ/Core/Events/CZColorSchemeEvent.h>
 #include <CZ/Core/Events/CZLayoutEvent.h>
 #include <CZ/Core/Events/CZPointerButtonEvent.h>
 #include <CZ/skia/core/SkPaint.h>
@@ -82,7 +81,6 @@ void Initials::draw(SkCanvas &c, const SkSize &size)
 
 FileChip::FileChip(const std::string &name, uint64_t size, AKNode *parent) noexcept : AKRoundSolidColor(0, CZBorderRadius::Make(7), parent)
 {
-    const SkRegion empty;
     layout().setFlexDirection(YGFlexDirectionRow);
     layout().setAlignItems(YGAlignCenter);
     layout().setHeight(42.f);
@@ -94,21 +92,21 @@ FileChip::FileChip(const std::string &name, uint64_t size, AKNode *parent) noexc
     const std::string type { TypeOf(name) };
     m_icon.setIconFromName(type.starts_with("image/") ? "image" : type.starts_with("audio/") ? "audiotrack" : type.starts_with("video/") ? "movie" :
         type == "application/pdf" ? "picture_as_pdf" : type.find("zip") != std::string::npos || type.find("compressed") != std::string::npos ? "folder_zip" : "insert_drive_file");
-    m_icon.setInputRegion(&empty);
-    m_texts.setInputRegion(&empty);
+    m_icon.setPassive();
+    m_texts.setPassive();
     m_texts.layout().setFlexShrink(1.f);
     m_texts.layout().setGap(YGGutterRow, 1.f);
-    m_name.setInputRegion(&empty);
+    m_name.setPassive();
     m_name.setText(name);
     m_name.setFontSize(12.f);
     m_name.setTruncates(true);
     m_name.layout().setMaxWidthPercent(100.f); // Of the chip, not as long as it is
-    m_size.setInputRegion(&empty);
+    m_size.setPassive();
     m_size.setText(SizeText(size));
     m_size.setFontSize(10.f);
     m_size.setTextColor(AKTheme::SecondaryLabel);
-    setBackgroundColor(AKTheme::ControlFill.resolve(colorScheme()));
-    m_icon.setColor(AKTheme::SystemBlue.resolve(colorScheme()));
+    setBackgroundColor(AKTheme::ControlFill);
+    m_icon.setColor(AKTheme::SystemBlue);
 }
 
 /// A small one, cut to a square.
@@ -117,8 +115,7 @@ class Thumbnail final : public AKCanvas
 public:
     Thumbnail(sk_sp<SkImage> image, AKNode *parent) noexcept : AKCanvas(parent), m_image(std::move(image))
     {
-        const SkRegion empty;
-        setInputRegion(&empty);
+        setPassive();
         layout().setWidth(30.f);
         layout().setHeight(30.f);
         layout().setFlexShrink(0.f);
@@ -168,26 +165,14 @@ void FileChip::pointerButtonEvent(const CZPointerButtonEvent &e)
     if (e.button != BTN_LEFT)
         return;
 
-    const UInt64 now { CZTime::Ms() };
-    const bool twice { now - m_lastMs < 400 };
-    m_lastMs = twice ? 0 : now;
-
-    if (twice && onOpen)
+    if (m_doubleClick.press() && onOpen)
         onOpen();
-}
-
-void FileChip::colorSchemeEvent(const CZColorSchemeEvent &e)
-{
-    AKRoundSolidColor::colorSchemeEvent(e);
-    setBackgroundColor(AKTheme::ControlFill.resolve(colorScheme()));
-    m_icon.setColor(AKTheme::SystemBlue.resolve(colorScheme()));
 }
 
 /* ----------------------------------------- MessageCard ----------------------------------------- */
 
 MessageCard::MessageCard(ViewerActions &actions, AKNode *parent) noexcept : AKRoundSolidColor(0, CZBorderRadius::Make(8), parent), m_actions(actions)
 {
-    const SkRegion empty;
     layout().setFlexDirection(YGFlexDirectionColumn);
     layout().setFlexShrink(0.f);
     layout().setPadding(YGEdgeHorizontal, Padding);
@@ -199,7 +184,7 @@ MessageCard::MessageCard(ViewerActions &actions, AKNode *parent) noexcept : AKRo
     m_header.layout().setGap(YGGutterColumn, 10.f);
     m_header.layout().setFlexShrink(0.f);
     m_header.setInputRegion(nullptr);
-    m_initials.setInputRegion(&empty);
+    m_initials.setPassive();
     m_names.layout().setFlex(1.f);
     m_names.layout().setFlexShrink(1.f);
     m_names.layout().setGap(YGGutterRow, 3.f);
@@ -240,7 +225,7 @@ MessageCard::MessageCard(ViewerActions &actions, AKNode *parent) noexcept : AKRo
     }
 
     for (AKNode *node : std::initializer_list<AKNode*> { &m_date, &m_place, &m_flag, &m_clip, &m_subject })
-        node->setInputRegion(&empty);
+        node->setPassive();
 
     m_line.layout().setHeight(1.f);
     m_line.layout().setFlexShrink(0.f);
@@ -314,19 +299,13 @@ MessageCard::MessageCard(ViewerActions &actions, AKNode *parent) noexcept : AKRo
 
 void MessageCard::updateColors() noexcept
 {
-    setBackgroundColor(m_several ? CZAdaptiveColor(0xFFFFFFFF, 0xFF2A2A2C).resolve(colorScheme()) : SK_ColorTRANSPARENT);
+    setBackgroundColor(m_several ? CZAdaptiveColor(0xFFFFFFFF, 0xFF2A2A2C) : SK_ColorTRANSPARENT);
     setStrokeWidth(m_several ? 1 : 0);
-    setStrokeColor(AKTheme::Separator.resolve(colorScheme()));
-    m_flag.setColor(AKTheme::SystemOrange.resolve(colorScheme()));
-    m_clip.setColor(AKTheme::SecondaryLabel.resolve(colorScheme()));
-    m_notice.setBackgroundColor(AKTheme::SecondarySystemFill.resolve(colorScheme()));
-    m_noticeIcon.setColor(AKTheme::SecondaryLabel.resolve(colorScheme()));
-}
-
-void MessageCard::colorSchemeEvent(const CZColorSchemeEvent &e)
-{
-    AKRoundSolidColor::colorSchemeEvent(e);
-    updateColors();
+    setStrokeColor(AKTheme::Separator);
+    m_flag.setColor(AKTheme::SystemOrange);
+    m_clip.setColor(AKTheme::SecondaryLabel);
+    m_notice.setBackgroundColor(AKTheme::SecondarySystemFill);
+    m_noticeIcon.setColor(AKTheme::SecondaryLabel);
 }
 
 void MessageCard::pointerButtonEvent(const CZPointerButtonEvent &e)
@@ -667,7 +646,7 @@ void PictureView::pointerButtonEvent(const CZPointerButtonEvent &e)
 
 MessageViewer::MessageViewer(AKNode *parent) noexcept : AKContainer(YGFlexDirectionColumn, true, parent)
 {
-    const SkRegion empty;
+    m_scroll.setKeyboardScrolling(false); // The arrow keys move the list's selection
     m_scroll.layout().setFlex(1.f);
     m_scroll.verticalBar().setRailVisible(false);
     m_page.layout().setFlexShrink(0.f);
@@ -675,7 +654,7 @@ MessageViewer::MessageViewer(AKNode *parent) noexcept : AKContainer(YGFlexDirect
     m_page.layout().setPadding(YGEdgeTop, 4.f);
     m_page.layout().setGap(YGGutterRow, 10.f);
 
-    m_none.setInputRegion(&empty);
+    m_none.setPassive();
     m_none.setFontSize(20.f);
     m_none.setTextColor(AKTheme::TertiaryLabel);
     m_addAccount.setVisible(false);

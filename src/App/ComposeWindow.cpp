@@ -214,7 +214,6 @@ class ComposeWindow::Suggestion final : public AKRoundSolidColor
 public:
     Suggestion(const Address &a, AKNode *parent) noexcept : AKRoundSolidColor(0, CZBorderRadius::Make(5), parent), person(a)
     {
-        const SkRegion empty;
         layout().setFlexDirection(YGFlexDirectionRow);
         layout().setAlignItems(YGAlignCenter);
         layout().setHeight(26.f);
@@ -223,7 +222,7 @@ public:
 
         for (AKText *t : { &name, &email })
         {
-            t->setInputRegion(&empty);
+            t->setPassive();
             t->setFontSize(13.f);
             t->setTruncates(true);
             t->layout().setFlexShrink(1.f);
@@ -235,7 +234,7 @@ public:
 
     void setSelected(bool selected) noexcept
     {
-        setBackgroundColor(selected ? AKTheme::ControlAccent.resolve(colorScheme()) : SK_ColorTRANSPARENT);
+        setBackgroundColor(selected ? AKTheme::ControlAccent : CZAdaptiveColor(SK_ColorTRANSPARENT));
         name.setTextColor(selected ? AKTheme::White : AKTheme::Label);
         email.setTextColor(selected ? AKTheme::White : AKTheme::SecondaryLabel);
     }
@@ -296,8 +295,7 @@ ComposeWindow::ComposeWindow(Letter draft) noexcept : m_draft(std::move(draft))
     m_space.layout().setFlex(1.f);
     m_space.layout().setFlexShrink(1.f);
     m_space.userCaps.add(UCWindowMove);
-    const SkRegion empty;
-    m_title.setInputRegion(&empty);
+    m_title.setPassive();
     m_title.setFontSize(13.f);
     m_title.setFontStyle({ SkFontStyle::kSemiBold_Weight, SkFontStyle::kNormal_Width, SkFontStyle::kUpright_Slant });
     m_title.setTruncates(true);
@@ -396,6 +394,7 @@ ComposeWindow::ComposeWindow(Letter draft) noexcept : m_draft(std::move(draft))
 
     /* The text */
 
+    m_scroll.setKeyboardScrolling(false); // The arrow keys move the caret
     m_scroll.layout().setFlex(1.f);
     m_scroll.verticalBar().setRailVisible(false);
     m_page.layout().setPadding(YGEdgeHorizontal, 16.f);
@@ -692,13 +691,8 @@ void ComposeWindow::showCaret() noexcept
         return;
 
     const SkRect caret { m_text.caretRect(m_text.caret()) };
-    const float view { float(m_scroll.worldRect().height()) }, y { float(m_text.worldRect().top() - m_page.worldRect().top()) };
-    const float top { y + caret.top() - 12.f }, bottom { y + caret.bottom() + 12.f }, at { -m_scroll.offsetY() };
-
-    if (top < at)
-        m_scroll.setOffsetY(-Int32(std::max(0.f, top)));
-    else if (bottom > at + view)
-        m_scroll.setOffsetY(-Int32(bottom - view));
+    const float y { float(m_text.worldRect().top() - m_page.worldRect().top()) };
+    m_scroll.reveal(SkRect::MakeXYWH(-m_scroll.offsetX(), y + caret.top(), 1.f, caret.height()), 0.f, 12.f);
 }
 
 /// The address being typed: where it starts.
@@ -749,9 +743,9 @@ void ComposeWindow::suggest(Field &field) noexcept
         s->setSelected(i == 0);
     }
 
-    m_suggestions.setBackgroundColor(CZAdaptiveColor(0xFFF6F6F6, 0xFF2C2C2E).resolve(colorScheme()));
+    m_suggestions.setBackgroundColor(CZAdaptiveColor(0xFFF6F6F6, 0xFF2C2C2E));
     m_suggestions.setStrokeWidth(1);
-    m_suggestions.setStrokeColor(AKTheme::Separator.resolve(colorScheme()));
+    m_suggestions.setStrokeColor(AKTheme::Separator);
     m_suggestions.layout().setPosition(YGEdgeLeft, float(field.input.worldRect().x() - worldRect().x()) - 4.f);
     m_suggestions.layout().setPosition(YGEdgeTop, float(field.row.worldRect().bottom() - worldRect().y()) + 2.f);
     m_suggestions.setVisible(true);

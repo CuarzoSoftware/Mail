@@ -181,6 +181,7 @@ void MailWindow::buildLayout() noexcept
     sidebar.header.layout().setHeight(HeaderHeight);
     sidebar.header.layout().setPadding(YGEdgeLeft, 16.f);
     sidebar.content.layout().setFlex(1.f);
+    m_mailboxes.setKeyboardScrolling(false); // The arrow keys move the list's selection
     m_mailboxes.layout().setFlex(1.f);
     m_mailboxes.onSelectionChanged.subscribe(this, [this](AKSidebarItem *item){
         if (item && !m_reloading)
@@ -206,7 +207,6 @@ void MailWindow::buildLayout() noexcept
 
     /* The list */
 
-    const SkRegion empty;
     m_column.layout().setWidth(ColumnWidth);
     m_column.layout().setMinWidth(ColumnMin);
     m_column.layout().setFlexShrink(1.f);
@@ -219,16 +219,16 @@ void MailWindow::buildLayout() noexcept
     m_header.layout().setGap(YGGutterColumn, 12.f);
     m_header.userCaps.add(UCWindowMove);
     m_buttonsBox.setVisible(false);
-    m_titles.setInputRegion(&empty);
+    m_titles.setPassive();
     m_titles.layout().setFlex(1.f);
     m_titles.layout().setFlexShrink(1.f);
     m_titles.layout().setGap(YGGutterRow, 1.f);
-    m_title.setInputRegion(&empty);
+    m_title.setPassive();
     m_title.setFontSize(14.f);
     m_title.setFontStyle({ SkFontStyle::kBold_Weight, SkFontStyle::kNormal_Width, SkFontStyle::kUpright_Slant });
     m_title.setTruncates(true);
     m_title.layout().setMaxWidthPercent(100.f);
-    m_status.setInputRegion(&empty);
+    m_status.setPassive();
     m_status.setFontSize(11.f);
     m_status.setTextColor(AKTheme::SecondaryLabel);
     m_status.setTruncates(true);
@@ -249,7 +249,7 @@ void MailWindow::buildLayout() noexcept
     };
     m_list.onContextMenu = [this](const std::string &id, const CZPointerButtonEvent &e){ showMessageMenu(id, e); };
     m_list.onOffsetChanged.subscribe(this, [this]{ m_moreTimer.start(200); });
-    m_empty.setInputRegion(&empty);
+    m_empty.setPassive();
     m_empty.setFontSize(14.f);
     m_empty.setTextColor(AKTheme::TertiaryLabel);
     m_empty.setWraps(true);
@@ -326,12 +326,12 @@ void MailWindow::buildLayout() noexcept
 
     /* Dragging messages to a mailbox */
 
-    m_drag.setInputRegion(&empty);
+    m_drag.setPassive();
     m_drag.layout().setPositionType(YGPositionTypeAbsolute);
     m_drag.layout().setHeight(18.f);
     m_drag.layout().setPadding(YGEdgeHorizontal, 8.f);
     m_drag.layout().setAlignItems(YGAlignCenter);
-    m_drag.setBackgroundColor(AKTheme::ControlAccent.resolve(colorScheme()));
+    m_drag.setBackgroundColor(AKTheme::ControlAccent);
     m_drag.setVisible(false);
     m_dragText.setFontSize(11.f);
     m_dragText.setTextColor(AKTheme::White);
@@ -663,9 +663,8 @@ void MailWindow::reloadSidebar() noexcept
                 item.label.layout().setFlexGrow(1.f);
                 item.layout().setPadding(YGEdgeLeft, 6.f + float(r.level) * 14.f);
                 item.onContextMenu.subscribe(this, [this, key { r.key }](const CZPointerButtonEvent &e){ showMailboxMenu(key, e); });
-                const SkRegion empty;
                 auto &count { m_counts[r.key] = std::make_unique<AKText>("", &item) };
-                count->setInputRegion(&empty);
+                count->setPassive();
                 count->setFontSize(12.f);
                 count->setTextColor(AKTheme::SecondaryLabel);
                 count->layout().setFlexShrink(0.f);
@@ -1535,7 +1534,7 @@ void MailWindow::openSettings() noexcept
     title.setFontSize(13.f);
     auto &box { d->own(std::make_unique<TextBox>(AKTheme::TextBackground.resolve(colorScheme()), CZBorderRadius::Make(6), &d->content)) };
     box.setStrokeWidth(1);
-    box.setStrokeColor(AKTheme::Separator.resolve(colorScheme()));
+    box.setStrokeColor(AKTheme::Separator);
     box.layout().setHeight(84.f);
     box.setCursor(CZCursorShape::Text);
     auto &scroll { d->own(std::make_unique<AKScroll>(&box)) };

@@ -2,6 +2,7 @@
 #include <CZ/AK/AKApp.h>
 #include <CZ/AK/AKScene.h>
 #include <CZ/AK/AKTheme.h>
+#include <CZ/Core/CZMouseSettings.h>
 #include <CZ/Core/CZTime.h>
 #include <CZ/Core/Events/CZColorSchemeEvent.h>
 #include <CZ/Core/Events/CZPointerButtonEvent.h>
@@ -19,8 +20,7 @@ namespace ML
 
 BodyView::Tile::Tile(BodyView &body, int index) noexcept : AKCanvas(&body), m_body(body), m_index(index)
 {
-    const SkRegion empty;
-    setInputRegion(&empty);
+    setPassive();
     layout().setPositionType(YGPositionTypeAbsolute);
     layout().setPosition(YGEdgeLeft, 0.f);
     layout().setPosition(YGEdgeRight, 0.f);
@@ -188,7 +188,7 @@ void BodyView::pointerButtonEvent(const CZPointerButtonEvent &e)
             onPressed();
 
         const UInt64 now { CZTime::Ms() };
-        m_clicks = now - m_lastMs < 400 && SkPoint::Distance(p, m_press) < 5.f ? m_clicks + 1 : 1;
+        m_clicks = now - m_lastMs < CZMouseSettings::DoubleClickMs() && SkPoint::Distance(p, m_press) < 5.f ? m_clicks + 1 : 1;
         m_lastMs = now;
         m_press = p;
         m_moved = false;

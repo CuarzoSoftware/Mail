@@ -115,7 +115,7 @@ private:
     CZ::AKToolbarButton m_more { "expand_more", &m_to.row };  // Shows Bcc
     CZ::AKContainer m_files { YGFlexDirectionRow, false, &m_main };
     std::vector<std::unique_ptr<FileChip>> m_chips;
-    Still<> m_scroll { &m_main };
+    CZ::AKScroll m_scroll { &m_main };
     CZ::AKContainer m_page { YGFlexDirectionColumn, false, &m_scroll };
     LetterEditor m_text { &m_page };
 

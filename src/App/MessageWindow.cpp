@@ -31,8 +31,7 @@ MessageWindow::MessageWindow(const std::string &key, std::shared_ptr<const Mail>
     m_space.layout().setFlex(1.f);
     m_space.layout().setFlexShrink(1.f);
     m_space.userCaps.add(UCWindowMove);
-    const SkRegion empty;
-    m_title.setInputRegion(&empty);
+    m_title.setPassive();
     m_title.setFontSize(13.f);
     m_title.setFontStyle({ SkFontStyle::kSemiBold_Weight, SkFontStyle::kNormal_Width, SkFontStyle::kUpright_Slant });
     m_title.setTruncates(true);

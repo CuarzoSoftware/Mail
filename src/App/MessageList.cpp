@@ -5,6 +5,7 @@
 #include <CZ/AK/AKTheme.h>
 #include <CZ/Core/CZCore.h>
 #include <CZ/Core/CZKeymap.h>
+#include <CZ/Core/CZMouseSettings.h>
 #include <CZ/Core/CZTime.h>
 #include <CZ/Core/Events/CZPointerButtonEvent.h>
 #include <CZ/Core/Events/CZPointerMoveEvent.h>
@@ -144,8 +145,9 @@ void MessageList::Row::draw(SkCanvas &c, const SkSize &size)
 
 /* ----------------------------------------- MessageList ----------------------------------------- */
 
-MessageList::MessageList(AKNode *parent) noexcept : Still(parent)
+MessageList::MessageList(AKNode *parent) noexcept : AKListView(parent)
 {
+    setKeyboardScrolling(false); // The arrow keys move the selection
     setRowHeight(RowHeight);
     setContentPadding(8.f);
     setRowBackground(AKTheme::WindowBackground);
@@ -405,7 +407,7 @@ void MessageList::pointerButtonEvent(const CZPointerButtonEvent &e)
     m_pressPos = AKApp::Get()->pointer().pos();
 
     const UInt64 now { CZTime::Ms() };
-    const bool twice { m_lastClick == id && now - m_lastClickMs < 400 };
+    const bool twice { m_lastClick == id && now - m_lastClickMs < CZMouseSettings::DoubleClickMs() };
     m_lastClick = twice ? std::string() : id;
     m_lastClickMs = now;
 

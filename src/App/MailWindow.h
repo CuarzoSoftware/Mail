@@ -131,7 +131,7 @@ private:
     /* Layout */
 
     CZ::MSidebar sidebar { this };
-    Still<CZ::AKSidebarList> m_mailboxes { &sidebar.content };
+    CZ::AKSidebarList m_mailboxes { &sidebar.content };
     CZ::AKContainer m_undoBox { YGFlexDirectionRow, false, &sidebar.content };
     CZ::AKButton m_undoSend { "Undo Send", &m_undoBox };
     std::map<std::string, std::unique_ptr<CZ::AKText>> m_counts;                    // By row
