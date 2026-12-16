@@ -563,13 +563,14 @@ void MailWindow::reloadSidebar() noexcept
 
     m_reloading = true;
 
-    // Made again only if it changed
+    // Made again only if it changed. Not for a collapsed account: its section, where that was
+    // clicked, would be destroyed while it tells about it
     std::string now;
     bool there { false };
 
     for (const Section &s : sections)
     {
-        now += s.title + '\1' + s.account + (s.collapsed ? "\3" : "") + s.problem + '\2';
+        now += s.title + '\1' + s.account + '\1' + s.problem + '\2';
 
         for (const Row &r : s.rows)
         {
@@ -604,7 +605,6 @@ void MailWindow::reloadSidebar() noexcept
                 continue;
 
             section.setCollapsible(true);
-            section.setCollapsed(s.collapsed);
             section.onCollapsedChanged.subscribe(this, [id { s.account }](bool collapsed){
                 App::EditSettings([&](Settings &settings){
                     std::erase(settings.collapsed, id);
@@ -623,9 +623,14 @@ void MailWindow::reloadSidebar() noexcept
     }
 
     for (const Section &s : sections)
+    {
+        if (const auto it { m_accounts.find(s.account) }; it != m_accounts.end())
+            it->second->setCollapsed(s.collapsed);
+
         for (const Row &r : s.rows)
             if (AKSidebarItem *item { m_mailboxes.item(r.key) })
                 item->setCount(r.count);
+    }
 
     if (AKSidebarItem *item { m_mailboxes.item(m_place.key()) }; item != m_mailboxes.selectedItem())
         m_mailboxes.setSelectedItem(item);
