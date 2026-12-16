@@ -1,0 +1,4 @@
+option('app',
+       type : 'boolean',
+       value : true,
+       description : 'Build the app (cz-mail), not only its task (cz-mail-task, for cz-taskd)')

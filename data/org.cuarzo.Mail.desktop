@@ -1,0 +1,16 @@
+[Desktop Entry]
+Type=Application
+Name=Mail
+GenericName=Email Client
+Comment=Receive and send email
+Exec=cz-mail %u
+Icon=internet-mail
+Categories=Network;Email;Office;
+MimeType=x-scheme-handler/mailto;message/rfc822;
+StartupWMClass=org.cuarzo.Mail
+Keywords=Mail;Email;E-mail;IMAP;POP;Inbox;Message;
+Actions=compose;
+
+[Desktop Action compose]
+Name=New Message
+Exec=cz-mail --compose
