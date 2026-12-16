@@ -1,4 +1,5 @@
 #include <Model/Text.h>
+#include <CZ/Core/CZDate.h>
 #include <algorithm>
 #include <atomic>
 #include <cerrno>
@@ -92,10 +93,6 @@ std::string SizeText(uint64_t bytes) noexcept
 
 /* ------------------------------------------- Dates ------------------------------------------- */
 
-static constexpr const char *Months[] { "January", "February", "March", "April", "May", "June", "July",
-                                        "August", "September", "October", "November", "December" };
-static constexpr const char *Days[] { "Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat" };
-
 Time Now() noexcept
 {
     return Time(time(nullptr));
@@ -111,9 +108,7 @@ static tm Local(Time t) noexcept
 
 static std::string ClockText(const tm &t) noexcept
 {
-    char text[16];
-    snprintf(text, sizeof(text), "%d:%02d %s", t.tm_hour % 12 == 0 ? 12 : t.tm_hour % 12, t.tm_min, t.tm_hour < 12 ? "AM" : "PM");
-    return text;
+    return CZ::CZDate::FormatTime(t.tm_hour * 60 + t.tm_min);
 }
 
 std::string ShortDate(Time t, Time now) noexcept
@@ -140,7 +135,7 @@ std::string ShortDate(Time t, Time now) noexcept
 std::string LongDate(Time t) noexcept
 {
     const tm a { Local(t) };
-    return std::string(Months[a.tm_mon]) + " " + std::to_string(a.tm_mday) + ", " + std::to_string(a.tm_year + 1900) + " at " + ClockText(a);
+    return std::string(CZ::CZDate::MonthName(a.tm_mon + 1)) + " " + std::to_string(a.tm_mday) + ", " + std::to_string(a.tm_year + 1900) + " at " + ClockText(a);
 }
 
 Time ParseDate(const std::string &text) noexcept
@@ -173,7 +168,7 @@ Time ParseDate(const std::string &text) noexcept
     t.tm_mon = -1;
 
     for (int i = 0; i < 12; i++)
-        if (strncasecmp(month, Months[i], 3) == 0)
+        if (strncasecmp(month, CZ::CZDate::MonthName(i + 1), 3) == 0)
             t.tm_mon = i;
 
     if (t.tm_mon < 0 || day < 1 || day > 31)
@@ -206,7 +201,7 @@ std::string MessageDate(Time t) noexcept
     const tm a { Local(t) };
     char text[64];
     const long offset { a.tm_gmtoff / 60 };
-    snprintf(text, sizeof(text), "%s, %d %.3s %d %02d:%02d:%02d %c%02ld%02ld", Days[a.tm_wday], a.tm_mday, Months[a.tm_mon], a.tm_year + 1900,
+    snprintf(text, sizeof(text), "%s, %d %.3s %d %02d:%02d:%02d %c%02ld%02ld", CZ::CZDate::WeekDayShort(a.tm_wday), a.tm_mday, CZ::CZDate::MonthShort(a.tm_mon + 1), a.tm_year + 1900,
              a.tm_hour, a.tm_min, a.tm_sec, offset < 0 ? '-' : '+', std::abs(offset) / 60, std::abs(offset) % 60);
     return text;
 }
