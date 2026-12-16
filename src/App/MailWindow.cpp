@@ -1,5 +1,7 @@
 #include <App/MailWindow.h>
 #include <App/App.h>
+#include <CZ/Core/CZCore.h>
+#include <CZ/Core/CZKeymap.h>
 #include <CZ/AK/AKApp.h>
 #include <CZ/AK/AKScene.h>
 #include <CZ/AK/AKTheme.h>
@@ -7,12 +9,6 @@
 #include <CZ/AK/Nodes/AKFormRow.h>
 #include <CZ/AK/Nodes/AKFormSection.h>
 #include <CZ/AK/Nodes/AKSwitch.h>
-#include <CZ/Heaven/Client/HNAction.h>
-#include <CZ/Heaven/Client/HNClient.h>
-#include <CZ/Heaven/Client/HNDivider.h>
-#include <CZ/Heaven/Client/HNMenu.h>
-#include <CZ/Heaven/Client/HNToggle.h>
-#include <CZ/Heaven/Client/HNTopbar.h>
 #include <CZ/Marco/Nodes/MMenuAction.h>
 #include <CZ/Marco/Nodes/MPopUpButton.h>
 #include <CZ/Core/Events/CZKeyboardKeyEvent.h>
@@ -24,7 +20,6 @@
 #include <unordered_map>
 
 using namespace CZ;
-using namespace CZ::HNClientAPI;
 namespace fs = std::filesystem;
 
 namespace ML
@@ -37,36 +32,6 @@ static constexpr float SidebarWidth { 210.f }, SidebarMin { 150.f }, SidebarMax 
 static constexpr float ColumnWidth { 310.f }, ColumnMin { 220.f }, ColumnMax { 520.f };
 static constexpr float ViewerMin { 470.f };
 static constexpr size_t MaxSeparate { 8 }; // Opened at once
-
-// What a shortcut's last part is ("N", "1", "←"...)
-static uint32_t KeyOf(const std::string &key) noexcept
-{
-    static const uint32_t letters[] { KEY_A, KEY_B, KEY_C, KEY_D, KEY_E, KEY_F, KEY_G, KEY_H, KEY_I, KEY_J, KEY_K, KEY_L, KEY_M,
-                                      KEY_N, KEY_O, KEY_P, KEY_Q, KEY_R, KEY_S, KEY_T, KEY_U, KEY_V, KEY_W, KEY_X, KEY_Y, KEY_Z };
-
-    if (key.size() == 1)
-    {
-        const char c { key[0] };
-
-        if (c >= 'A' && c <= 'Z')
-            return letters[c - 'A'];
-
-        if (c >= '1' && c <= '9')
-            return KEY_1 + uint32_t(c - '1');
-
-        if (c == '0')
-            return KEY_0;
-    }
-
-    static const std::pair<const char*, uint32_t> named[] {
-        { "⌫", KEY_BACKSPACE }, { "+", KEY_EQUAL }, { "-", KEY_MINUS }, { "[", KEY_LEFTBRACE }, { "]", KEY_RIGHTBRACE }, { "\\", KEY_BACKSLASH }, { ",", KEY_COMMA }, { "←", KEY_LEFT }, { "→", KEY_RIGHT }, { "↑", KEY_UP }, { "↓", KEY_DOWN }, { "Esc", KEY_ESC } };
-
-    for (const auto &[name, code] : named)
-        if (key == name)
-            return code;
-
-    return 0;
-}
 
 static const char *IconOf(Role role) noexcept
 {
@@ -121,22 +86,11 @@ MailWindow::MailWindow() noexcept
         later([=, this]{ tell(title, text); });
     });
 
-    // The menu bar's: shown while it's the active window
-    onStatesChanged.subscribe(this, [this](const auto &){
-        if (states().has(CZWinActivated) && m_topbar)
-            if (auto heaven { App::Heaven() })
-            {
-                updateMenuBar();
-                heaven->setActiveTopbar(m_topbar.get());
-                heaven->commit();
-            }
-    });
-
     // While it can be taken back
     m_undoTimer.setCallback([this](CZTimer*){
         m_sentChange.clear();
         m_undoBox.setVisible(false);
-        updateMenuBar();
+        m_commands.update();
     });
 
     // Near its end: older ones
@@ -148,7 +102,6 @@ MailWindow::MailWindow() noexcept
     });
 
     addCommands();
-    buildMenuBar();
     reload();
     setKeyboardFocus(true);
 }
@@ -547,7 +500,7 @@ void MailWindow::reload() noexcept
             later([w { m_windows[i].get() }]{ w->setMapped(false); });
 
     updateViewer();
-    updateMenuBar();
+    m_commands.update();
 }
 
 void MailWindow::reloadSidebar() noexcept
@@ -882,14 +835,14 @@ void MailWindow::updateViewer() noexcept
     m_viewer.setAddAccount(data.accounts.empty());
     m_viewer.show(messages, focus, data.accounts.empty() ? "" : ids.size() > 1 ? Count(ids.size(), "Message", "Messages") + " Selected" : "No Message Selected");
     updateTools();
-    updateMenuBar();
+    m_commands.update();
 }
 
 void MailWindow::updateTools() noexcept
 {
     for (auto &[id, tool] : m_tools)
-        if (const auto it { m_commands.find(id) }; it != m_commands.end())
-            tool->setEnabled(!it->second.enabled || it->second.enabled());
+        if (m_commands.find(id))
+            tool->setEnabled(m_commands.enabled(id));
 
     const auto keys { m_list.selectedKeys() };
     bool flagged { false };
@@ -1313,7 +1266,7 @@ void MailWindow::openComposer(Letter draft) noexcept
         m_sentChange = change;
         m_undoBox.setVisible(true);
         m_undoTimer.start(UInt64(seconds) * 1000);
-        updateMenuBar();
+        m_commands.update();
     };
     c->setMapped(true);
 }
@@ -1386,39 +1339,27 @@ void MailWindow::nameMailbox(const Place &place, bool rename) noexcept
 
     const std::string account { place.account.empty() ? App::DefaultAccount() : place.account };
     const std::string parent { box && box->role == Role::None ? box->title : "" };
-    auto d { std::make_unique<MDialog>(rename ? "Rename Mailbox" : "New Mailbox",
-        rename ? "" : parent.empty() ? "It’s created in “" + App::AccountName(account) + "”." : "It’s created inside of “" + parent + "”.") };
-    d->setIcon("folder", AKTheme::SystemBlue);
-    auto &input { d->own(std::make_unique<AKTextInput>("Name", &d->content)) };
-    input.setText(rename ? box->title : "");
     const std::string name { box ? box->name : "" };
-    d->addButton("Cancel", MDialog::Role::Cancel);
-    auto &button { d->addButton(rename ? "Rename" : "Create", MDialog::Role::Default, [this, &input, rename, account, name, parent]{
-        const std::string text { Trim(input.text()) };
+    const auto named { [=, this](const std::string &typed){
+        const std::string text { Trim(typed) };
 
         if (text.empty())
-            return false;
+            return;
 
-        later([=, this]{
-            for (const Store::Account &a : App::Data().accounts)
-                if (a.id == account && text.find(a.mailboxes.empty() ? '/' : a.mailboxes.front().separator) != std::string::npos)
-                    return tell("The name can’t have “" + std::string(1, a.mailboxes.front().separator) + "”.", "");
+        for (const Store::Account &a : App::Data().accounts)
+            if (a.id == account && text.find(a.mailboxes.empty() ? '/' : a.mailboxes.front().separator) != std::string::npos)
+                return tell("The name can’t have “" + std::string(1, a.mailboxes.front().separator) + "”.", "");
 
-            Change c;
-            c.kind = rename ? Change::Kind::Rename : Change::Kind::Create;
-            c.box = rename || !parent.empty() ? name : "";
-            c.name = text;
-            App::Do(account, std::move(c));
-        });
-        return true;
-    }) };
-    button.setEnabled(rename);
-    input.onTextChanged.subscribe(d.get(), [&button](const std::string &text){ button.setEnabled(!Trim(text).empty()); });
-    MDialog *shown { d.get() };
-    input.onSubmit.subscribe(d.get(), [shown](const std::string &){ shown->accept(); });
-    dialog(std::move(d));
-    input.focus();
-    input.editor.selectAll();
+        Change c;
+        c.kind = rename ? Change::Kind::Rename : Change::Kind::Create;
+        c.box = rename || !parent.empty() ? name : "";
+        c.name = text;
+        App::Do(account, std::move(c));
+    } };
+    prompt(rename ? "Rename Mailbox" : "New Mailbox",
+           rename ? "" : parent.empty() ? "It’s created in “" + App::AccountName(account) + "”." : "It’s created inside of “" + parent + "”.",
+           "Name", rename ? box->title : "", rename ? "Rename" : "Create", named);
+    dialog()->setIcon("folder", AKTheme::SystemBlue);
 }
 
 void MailWindow::deleteMailbox(const Place &place) noexcept
@@ -1560,7 +1501,7 @@ void MailWindow::openSettings() noexcept
         return keep();
     });
     d->addButton("Done", MDialog::Role::Default, keep);
-    this->dialog(std::move(dialog));
+    showDialog(std::move(dialog));
 }
 
 /* -------------------------------------------- Menus -------------------------------------------- */
@@ -1638,8 +1579,7 @@ void MailWindow::showMessageMenu(const std::string &id, const CZPointerButtonEve
             return;
 
         const auto item { [this, &menu](const std::string &id, const std::string &title = {}){
-            const Command &c { m_commands[id] };
-            menu.addAction(title.empty() ? c.title : title, [this, id]{ later([this, id]{ command(id); }); }, !c.enabled || c.enabled());
+            menu.addAction(title.empty() ? m_commands.title(id) : title, [this, id]{ later([this, id]{ command(id); }); }, m_commands.enabled(id));
         } };
 
         if (box && (box->role == Role::Drafts || box->role == Role::Outbox))
@@ -1682,8 +1622,8 @@ void MailWindow::addCommands() noexcept
     const auto has { []{ return !App::Data().accounts.empty(); } };
     const auto message { [this](const std::string &id){ return [this, id]{ later([this, id]{ act(id, {}, *this); }); }; } };
 
-    add("new-message", "New Message", "⌃N", [this]{ later([this]{ compose(""); }); });
-    add("open-file", "Open…", "⌃⇧O", [this]{
+    m_commands.add("new-message", "New Message", "⌃N", [this]{ later([this]{ compose(""); }); });
+    m_commands.add("open-file", "Open…", "⌃⇧O", [this]{
         MFileChooser::Options options;
         options.title = "Open Message";
         options.filters = { { "Messages", { "*.eml" }, { "message/rfc822" } } };
@@ -1692,8 +1632,8 @@ void MailWindow::addCommands() noexcept
                 later([this, path { files.front().string() }]{ openFile(path); });
         });
     });
-    add("save-as", "Save As…", "⌃⇧S", [this]{ later([this]{ saveMessage(m_list.selection().front()); }); }, one);
-    add("save-attachments", "Save Attachments…", "", [this]{ later([this]{
+    m_commands.add("save-as", "Save As…", "⌃⇧S", [this]{ later([this]{ saveMessage(m_list.selection().front()); }); }, one);
+    m_commands.add("save-attachments", "Save Attachments…", "", [this]{ later([this]{
         std::vector<Attachment> files;
 
         for (const auto &card : m_viewer.cards())
@@ -1704,30 +1644,30 @@ void MailWindow::addCommands() noexcept
 
         saveFiles(files, *this); }); }, [this]{
             return std::any_of(m_viewer.cards().begin(), m_viewer.cards().end(), [](const auto &c){ return c->message().attachments; }); });
-    add("close", "Close", "⌃W", [this]{
+    m_commands.add("close", "Close", "⌃W", [this]{
         if (ComposeWindow *c { activeComposer() })
             later([c]{ c->finish(); });
         else
             setMapped(false);
     });
-    // Not in the menus: the bar has its own, in the menu with the app's name (see App::Heaven())
-    add("settings", "Settings…", "⌃,", [this]{ later([this]{ openSettings(); }); });
-    add("about", "About Mail…", "", [this]{ later([]{ App::About(); }); });
+    // Not in the menus: the bar has its own, in the menu with the app's name (see MApp::setAbout())
+    m_commands.add("settings", "Settings…", "⌃,", [this]{ later([this]{ openSettings(); }); });
+    m_commands.add("about", "About Mail…", "", [this]{ later([]{ MApp::Get()->showAbout(); }); });
 
-    add("undo", "Undo", "⌃Z", [this]{ later([]{ App::Undo(); }); }, []{ return App::CanUndo(); });
-    add("undo-send", "Undo Send", "⌃⇧Z", [this]{ later([this]{ undoSend(); }); }, [this]{ return !m_sentChange.empty(); });
-    add("copy", "Copy", "⌃C", [this]{ App::Copy(m_viewer.selectedText()); }, [this]{ return m_viewer.hasSelection(); });
-    add("select-all", "Select All", "⌃A", [this]{ m_inViewer ? m_viewer.selectAll() : m_list.selectAll(); });
-    add("trash", "Delete", "⌫", message("trash"), some);
-    add("find", "Mailbox Search", "⌃F", [this]{ m_search.editor.setKeyboardFocus(true); m_search.editor.selectAll(); });
-    add("attach", "Attach Files…", "⌃⇧A", [this]{
+    m_commands.add("undo", "Undo", "⌃Z", [this]{ later([]{ App::Undo(); }); }, []{ return App::CanUndo(); });
+    m_commands.add("undo-send", "Undo Send", "⌃⇧Z", [this]{ later([this]{ undoSend(); }); }, [this]{ return !m_sentChange.empty(); });
+    m_commands.add("copy", "Copy", "⌃C", [this]{ App::Copy(m_viewer.selectedText()); }, [this]{ return m_viewer.hasSelection(); });
+    m_commands.add("select-all", "Select All", "⌃A", [this]{ m_inViewer ? m_viewer.selectAll() : m_list.selectAll(); });
+    m_commands.add("trash", "Delete", "⌫", message("trash"), some);
+    m_commands.add("find", "Mailbox Search", "⌃F", [this]{ m_search.editor.setKeyboardFocus(true); m_search.editor.selectAll(); });
+    m_commands.add("attach", "Attach Files…", "⌃⇧A", [this]{
         if (ComposeWindow *c { activeComposer() })
             c->chooseFiles(); }, writing);
 
-    add("sidebar", "Show Sidebar", "⌃⌥S", [this]{ setSidebarShown(!m_sidebarShown); }, {}, [this]{ return m_sidebarShown; });
-    add("organize", "Organize by Conversation", "", [this]{ later([]{ App::EditSettings([](Settings &s){ s.organize = !s.organize; }); }); }, {},
+    m_commands.add("sidebar", "Show Sidebar", "⌃⌥S", [this]{ setSidebarShown(!m_sidebarShown); }, {}, [this]{ return m_sidebarShown; });
+    m_commands.add("organize", "Organize by Conversation", "", [this]{ later([]{ App::EditSettings([](Settings &s){ s.organize = !s.organize; }); }); }, {},
         []{ return App::Data().settings.organize; });
-    add("only-unread", "Only Unread Messages", "⌃L", [this]{
+    m_commands.add("only-unread", "Only Unread Messages", "⌃L", [this]{
         m_onlyUnread = !m_onlyUnread;
         m_kept.clear();
 
@@ -1736,27 +1676,27 @@ void MailWindow::addCommands() noexcept
 
         reloadList();
     }, {}, [this]{ return m_onlyUnread; });
-    add("remote", "Load Remote Content", "", [this]{
+    m_commands.add("remote", "Load Remote Content", "", [this]{
         later([this]{ askRemote(*this, [this]{
             for (const auto &card : m_viewer.cards())
                 card->loadRemote();
         }); }); }, [this]{
             return std::any_of(m_viewer.cards().begin(), m_viewer.cards().end(), [](const auto &c){ return c->body.blocked(); }); });
 
-    add("get-mail", "Get All New Mail", "⌃⇧N", []{ App::Refresh(); }, has);
-    add("older", "Get Older Messages", "", [this]{
+    m_commands.add("get-mail", "Get All New Mail", "⌃⇧N", []{ App::Refresh(); }, has);
+    m_commands.add("older", "Get Older Messages", "", [this]{
         for (const auto &[account, box] : boxesOf(m_place))
             if (box->more)
                 App::AskMore(account->id, box->name); }, [this]{
             const auto boxes { boxesOf(m_place) };
             return std::any_of(boxes.begin(), boxes.end(), [](const auto &b){ return b.second->more; }); });
-    add("new-mailbox", "New Mailbox…", "", [this]{ later([this]{ nameMailbox(m_place, false); }); }, has);
-    add("rename-mailbox", "Rename Mailbox…", "", [this]{ later([this]{ nameMailbox(m_place, true); }); }, mailbox);
-    add("delete-mailbox", "Delete Mailbox…", "", [this]{ later([this]{ deleteMailbox(m_place); }); }, mailbox);
+    m_commands.add("new-mailbox", "New Mailbox…", "", [this]{ later([this]{ nameMailbox(m_place, false); }); }, has);
+    m_commands.add("rename-mailbox", "Rename Mailbox…", "", [this]{ later([this]{ nameMailbox(m_place, true); }); }, mailbox);
+    m_commands.add("delete-mailbox", "Delete Mailbox…", "", [this]{ later([this]{ deleteMailbox(m_place); }); }, mailbox);
 
     for (const auto &[id, title, role, question] : { std::tuple { "empty-trash", "Erase Deleted Items…", Role::Trash, "Are you sure you want to erase the deleted messages permanently?" },
                                                      { "empty-junk", "Erase Junk Mail…", Role::Junk, "Are you sure you want to erase the junk messages permanently?" } })
-        add(id, title, "", [this, role = role, question = std::string(question)]{ later([this, role, question]{
+        m_commands.add(id, title, "", [this, role = role, question = std::string(question)]{ later([this, role, question]{
             // Only of the account being seen, if one is
             std::vector<std::string> keys;
 
@@ -1778,12 +1718,12 @@ void MailWindow::addCommands() noexcept
 
     for (const auto &[id, title, shortcut, role] : { std::tuple { "go-inbox", "Go to Inbox", "⌃1", Role::Inbox }, { "go-flagged", "Go to Flagged", "⌃2", Role::Flagged },
                                                      { "go-drafts", "Go to Drafts", "⌃3", Role::Drafts }, { "go-sent", "Go to Sent", "⌃4", Role::Sent } })
-        add(id, title, shortcut, [this, role = role]{ later([this, role]{ go({ role, {}, {} }); }); }, has);
+        m_commands.add(id, title, shortcut, [this, role = role]{ later([this, role]{ go({ role, {}, {} }); }); }, has);
 
-    add("send", "Send", "⌃⇧D", [this]{
+    m_commands.add("send", "Send", "⌃⇧D", [this]{
         if (ComposeWindow *c { activeComposer() })
             later([c]{ c->send(); }); }, writing);
-    add("save-draft", "Save as Draft", "⌃S", [this]{
+    m_commands.add("save-draft", "Save as Draft", "⌃S", [this]{
         if (ComposeWindow *c { activeComposer() })
             c->save(); }, writing);
 
@@ -1792,27 +1732,27 @@ void MailWindow::addCommands() noexcept
              { "left", "Align Left", "" }, { "center", "Center", "" }, { "right", "Align Right", "" }, { "justify", "Justify", "" },
              { "bullets", "Bulleted List", "" }, { "numbers", "Numbered List", "" }, { "indent", "Increase Indentation", "⌃]" }, { "outdent", "Decrease Indentation", "⌃[" },
              { "quote", "Increase Quote Level", "" }, { "unquote", "Decrease Quote Level", "" }, { "plain", "Remove Style", "⌃⇧T" } })
-        add(std::string("format-") + id, title, shortcut, [this, id = std::string(id)]{
+        m_commands.add(std::string("format-") + id, title, shortcut, [this, id = std::string(id)]{
             if (ComposeWindow *c { activeComposer() })
                 later([c, id]{ c->format(id); }); }, writing);
 
-    add("format-bar", "Show Format Bar", "", [this]{ later([]{ App::EditSettings([](Settings &s){ s.formatBar = !s.formatBar; }); }); }, {},
+    m_commands.add("format-bar", "Show Format Bar", "", [this]{ later([]{ App::EditSettings([](Settings &s){ s.formatBar = !s.formatBar; }); }); }, {},
         []{ return App::Data().settings.formatBar; });
-    add("reply", "Reply", "⌃R", message("reply"), [=]{ return one() && received(); });
-    add("reply-all", "Reply All", "⌃⇧R", message("reply-all"), [=]{ return one() && received(); });
-    add("forward", "Forward", "⌃⇧F", message("forward"), [=]{ return one() && received(); });
-    add("read", "Mark as Unread", "⌃⇧U", message("read"), some);
-    add("flag", "Flag", "⌃⇧L", message("flag"), received);
-    add("junk", "Move to Junk", "⌃⇧J", message("junk"), received);
-    add("archive", "Archive", "⌃⌥A", message("archive"), [=, this]{ return received() && roleOf(m_place) != Role::Archive; });
-    add("move", "Move to", "", {}, received);
-    add("open", "Open in New Window", "⌃O", [this]{ later([this]{
+    m_commands.add("reply", "Reply", "⌃R", message("reply"), [=]{ return one() && received(); });
+    m_commands.add("reply-all", "Reply All", "⌃⇧R", message("reply-all"), [=]{ return one() && received(); });
+    m_commands.add("forward", "Forward", "⌃⇧F", message("forward"), [=]{ return one() && received(); });
+    m_commands.add("read", "Mark as Unread", "⌃⇧U", message("read"), some);
+    m_commands.add("flag", "Flag", "⌃⇧L", message("flag"), received);
+    m_commands.add("junk", "Move to Junk", "⌃⇧J", message("junk"), received);
+    m_commands.add("archive", "Archive", "⌃⌥A", message("archive"), [=, this]{ return received() && roleOf(m_place) != Role::Archive; });
+    m_commands.add("move", "Move to", "", {}, received);
+    m_commands.add("open", "Open in New Window", "⌃O", [this]{ later([this]{
         size_t n { 0 };
 
         for (const std::string &id : m_list.selection())
             if (n++ < MaxSeparate)
                 m_list.onOpen(id); }); }, some);
-    add("source", "Raw Source", "⌃⌥U", [this]{ later([this]{
+    m_commands.add("source", "Raw Source", "⌃⌥U", [this]{ later([this]{
         const Message *m { App::Data().message(m_list.selection().front()) };
 
         if (!m || !m->loaded)
@@ -1823,70 +1763,21 @@ void MailWindow::addCommands() noexcept
         a.data = ReadFile(Files(m->account).messagePath(m->ref));
         App::OpenFile(a); }); }, one);
 
-    add("minimize", "Minimize", "⌃M", [this]{ setMinimized(); });
-    add("zoom-window", "Zoom", "", [this]{ setMaximized(!maximized()); });
-    add("help", "Mail Help", "", [this]{ later([this]{
+    m_commands.add("minimize", "Minimize", "⌃M", [this]{ setMinimized(); });
+    m_commands.add("zoom-window", "Zoom", "", [this]{ setMaximized(!maximized()); });
+    m_commands.add("help", "Mail Help", "", [this]{ later([this]{
         tell("Mail", "Read, write and keep your mail. The Internet accounts with Mail turned on in System Settings are shown here and kept up to date, even while Mail is closed."); }); });
-}
 
-void MailWindow::add(const std::string &id, const std::string &title, const std::string &shortcut, std::function<void()> run,
-                         std::function<bool()> enabled, std::function<bool()> checked) noexcept
-{
-    Command c;
-    c.title = title;
-    c.shortcut = shortcut;
-    c.run = std::move(run);
-    c.enabled = std::move(enabled);
-    c.checked = std::move(checked);
+    // Their titles now
+    const auto any { [this](Flag flag, bool has){
+        const auto keys { m_list.selectedKeys() };
+        return std::any_of(keys.begin(), keys.end(), [=](const std::string &k){ const Message *m { App::Data().message(k) }; return m && m->has(flag) == has; }); } };
+    m_commands.find("undo")->dynamicTitle = []{ return App::UndoName(); };
+    m_commands.find("read")->dynamicTitle = [any]{ return any(Flag::Seen, false) ? "Mark as Read" : "Mark as Unread"; };
+    m_commands.find("flag")->dynamicTitle = [any]{ return any(Flag::Flagged, true) ? "Unflag" : "Flag"; };
+    m_commands.find("junk")->dynamicTitle = [this]{ return roleOf(m_place) == Role::Junk ? "Move to Inbox (Not Junk)" : "Move to Junk"; };
 
-    // "⌃⇧Z": modifiers, then the key
-    std::string rest { shortcut };
-    const auto strip { [&rest](const std::string &prefix){
-        if (rest.starts_with(prefix) && rest.size() > prefix.size())
-        {
-            rest.erase(0, prefix.size());
-            return true;
-        }
-        return false;
-    } };
-
-    for (bool any { true }; any; )
-    {
-        any = false;
-        if (strip("⌃")) { c.ctrl = true; any = true; }
-        if (strip("⇧")) { c.shift = true; any = true; }
-        if (strip("⌥")) { c.alt = true; any = true; }
-    }
-
-    c.key = shortcut.empty() ? 0 : KeyOf(rest);
-    m_commands[id] = std::move(c);
-    m_commandOrder.push_back(id);
-}
-
-void MailWindow::command(const std::string &id) noexcept
-{
-    const auto it { m_commands.find(id) };
-
-    if (it == m_commands.end() || !it->second.run || (it->second.enabled && !it->second.enabled()))
-        return;
-
-    it->second.run();
-    updateMenuBar();
-}
-
-void MailWindow::buildMenuBar() noexcept
-{
-    auto heaven { App::Heaven() };
-
-    if (!heaven)
-        return;
-
-    m_topbar = HNTopbar::Make();
-
-    if (!m_topbar)
-        return;
-
-    const std::vector<std::pair<std::string, std::vector<std::string>>> menus {
+    m_commands.setMenuBar({
         { "File", { "new-message", "-", "open-file", "save-as", "save-attachments", "-", "close" } },
         { "Edit", { "undo", "undo-send", "-", "copy", "select-all", "trash", "-", "find", "attach" } },
         { "View", { "sidebar", "-", "organize", "only-unread", "-", "remote" } },
@@ -1895,86 +1786,20 @@ void MailWindow::buildMenuBar() noexcept
         { "Format", { "format-bar", "-", "format-bold", "format-italic", "format-underline", "format-strike", "-", "format-bigger", "format-smaller", "-", "format-left", "format-center", "format-right", "format-justify", "-",
                       "format-bullets", "format-numbers", "format-indent", "format-outdent", "-", "format-quote", "format-unquote", "-", "format-plain" } },
         { "Window", { "minimize", "zoom-window" } },
-        { "Help", { "help" } } };
-
-    for (const auto &[menuTitle, ids] : menus)
-    {
-        auto menu { HNMenu::Make(menuTitle, "", true, m_topbar.get()) };
-
-        if (!menu)
-            continue;
-
-        m_menuObjects.emplace_back(menu);
-        menu->onAboutToShow.subscribe(this, [this](HNMenu*){ updateMenuBar(); });
-
-        for (const auto &id : ids)
-        {
-            if (id == "-")
-            {
-                m_menuObjects.emplace_back(HNDivider::Make("", menu.get()));
-                continue;
-            }
-
-            const Command &c { m_commands[id] };
-
-            if (c.checked)
-            {
-                if (auto toggle { HNToggle::Make(c.title, "", c.shortcut, c.checked(), true, menu.get()) })
-                {
-                    toggle->onClicked.subscribe(this, [this, id](HNObject*){ command(id); });
-                    m_menuToggles.emplace_back(id, toggle);
-                }
-                continue;
-            }
-
-            if (auto action { HNAction::Make(c.title, "", c.shortcut, true, menu.get()) })
-            {
-                action->onClicked.subscribe(this, [this, id](HNObject*){ command(id); });
-                m_menuActions.emplace_back(id, action);
-            }
-        }
-    }
+        { "Help", { "help" } } });
 }
 
-void MailWindow::updateMenuBar() noexcept
+void MailWindow::command(const std::string &id) noexcept
 {
-    auto heaven { App::Heaven() };
-
-    if (!heaven || !m_topbar)
-        return;
-
-    const auto keys { m_list.selectedKeys() };
-    const auto any { [&keys](Flag flag, bool has){
-        return std::any_of(keys.begin(), keys.end(), [=](const std::string &k){ const Message *m { App::Data().message(k) }; return m && m->has(flag) == has; }); } };
-    const auto unread { [&any]{ return any(Flag::Seen, false); } };
-    const auto flagged { [&any]{ return any(Flag::Flagged, true); } };
-
-    for (auto &[id, action] : m_menuActions)
-    {
-        const Command &c { m_commands[id] };
-        action->setEnabled(!c.enabled || c.enabled());
-
-        if (id == "undo")
-            action->setTitle(App::UndoName());
-        else if (id == "read")
-            action->setTitle(unread() ? "Mark as Read" : "Mark as Unread");
-        else if (id == "flag")
-            action->setTitle(flagged() ? "Unflag" : "Flag");
-        else if (id == "junk")
-            action->setTitle(roleOf(m_place) == Role::Junk ? "Move to Inbox (Not Junk)" : "Move to Junk");
-    }
-
-    for (auto &[id, toggle] : m_menuToggles)
-        toggle->setChecked(m_commands[id].checked());
-
-    heaven->commit();
+    m_commands.run(id);
 }
 
 bool MailWindow::shortcut(const CZKeyboardKeyEvent &e) noexcept
 {
     const uint32_t code { e.code == KEY_DELETE ? uint32_t(KEY_BACKSPACE) : e.code };
     const bool typing { dynamic_cast<AKCoreTextEditor*>(scene().keyboardFocus()) != nullptr };
-    const auto [ctrl, shift, alt] { HeldKeys() };
+    auto keymap { CZCore::Get()->keymap() };
+    const bool ctrl { keymap && keymap->ctrl() }, shift { keymap && keymap->shift() }, alt { keymap && keymap->alt() };
 
     // Out of the search
     if (typing && (code == KEY_ESC || code == KEY_DOWN) && !ctrl)
@@ -1989,16 +1814,8 @@ bool MailWindow::shortcut(const CZKeyboardKeyEvent &e) noexcept
         return true;
     }
 
-    // Typing in a field: those keys are its own
-    if (typing && (!ctrl || code == KEY_A || code == KEY_C || code == KEY_X || code == KEY_V || code == KEY_Z || code == KEY_BACKSPACE))
-        return false;
-
-    for (const auto &id : m_commandOrder)
-        if (const Command &c { m_commands[id] }; c.key != 0 && c.key == code && c.ctrl == ctrl && c.shift == shift && c.alt == alt)
-        {
-            command(id);
-            return true;
-        }
+    if (m_commands.handleKey(e))
+        return true;
 
     if (ctrl || alt || typing)
         return false;

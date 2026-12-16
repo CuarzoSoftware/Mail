@@ -69,7 +69,7 @@ int main(int argc, char **argv)
     MTheme::CSDMoveOutset = 60; // The window is also dragged by the space above the title
     App::Load();
     App::InitBus();
-    App::Heaven(); // The menu bar's name
+    App::InitMenuBar();
 
     // Only what was asked for (a message to write, a file), or the main window
     if (request == App::Request::Open && what.empty())

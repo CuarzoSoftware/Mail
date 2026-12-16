@@ -5,6 +5,9 @@
 #include <CZ/Core/Events/CZPointerButtonEvent.h>
 #include <linux/input-event-codes.h>
 
+#include <CZ/Core/CZKeymap.h>
+#include <CZ/Core/CZCore.h>
+
 using namespace CZ;
 
 namespace ML
@@ -82,24 +85,25 @@ void MessageWindow::keyboardKeyEvent(const CZKeyboardKeyEvent &e)
     if (!e.isPressed)
         return;
 
-    const Held held { HeldKeys() };
+    auto keymap { CZCore::Get()->keymap() };
+    const bool ctrl { keymap && keymap->ctrl() }, shift { keymap && keymap->shift() }, alt { keymap && keymap->alt() };
 
-    if (!held.ctrl)
+    if (!ctrl)
         return;
 
     if (e.code == KEY_W)
         later([this]{ setMapped(false); });
     else if (e.code == KEY_C)
         viewer.hasSelection() ? App::Copy(viewer.selectedText()) : void();
-    else if (e.code == KEY_A && !held.shift)
+    else if (e.code == KEY_A && !shift)
         viewer.selectAll();
     else if (e.code == KEY_M)
         setMinimized();
     else if (onCommand && !m_key.empty())
     {
         if (e.code == KEY_R)
-            onCommand(held.shift ? "reply-all" : "reply");
-        else if (e.code == KEY_F && held.shift)
+            onCommand(shift ? "reply-all" : "reply");
+        else if (e.code == KEY_F && shift)
             onCommand("forward");
         else if (e.code == KEY_BACKSPACE)
             onCommand("trash");

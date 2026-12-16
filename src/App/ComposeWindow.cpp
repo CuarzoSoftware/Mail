@@ -17,6 +17,9 @@
 #include <unistd.h>
 #include <algorithm>
 
+#include <CZ/Core/CZKeymap.h>
+#include <CZ/Core/CZCore.h>
+
 using namespace CZ;
 namespace fs = std::filesystem;
 
@@ -794,7 +797,8 @@ void ComposeWindow::focusNext(bool back) noexcept
 
 void ComposeWindow::keyboardKeyEvent(const CZKeyboardKeyEvent &e)
 {
-    const Held held { HeldKeys() };
+    auto keymap { CZCore::Get()->keymap() };
+    const bool ctrl { keymap && keymap->ctrl() }, shift { keymap && keymap->shift() }, alt { keymap && keymap->alt() };
 
     // Before the field has them
     BaseWindow::keyboardKeyEvent(e);
@@ -802,7 +806,7 @@ void ComposeWindow::keyboardKeyEvent(const CZKeyboardKeyEvent &e)
     if (!e.isPressed)
         return;
 
-    if (m_suggesting && !held.ctrl)
+    if (m_suggesting && !ctrl)
         switch (e.code)
         {
         case KEY_UP:
@@ -820,22 +824,22 @@ void ComposeWindow::keyboardKeyEvent(const CZKeyboardKeyEvent &e)
         }
 
     // In a list, its level
-    if (e.code == KEY_TAB && !held.ctrl && !held.alt && m_text.editing() && m_text.currentLineStyle().list != AKLineStyle::List::None)
-        return format(held.shift ? "outdent" : "indent");
+    if (e.code == KEY_TAB && !ctrl && !alt && m_text.editing() && m_text.currentLineStyle().list != AKLineStyle::List::None)
+        return format(shift ? "outdent" : "indent");
 
-    if (e.code == KEY_TAB && !held.ctrl && !held.alt)
-        return later([this, back { held.shift }]{ focusNext(back); });
+    if (e.code == KEY_TAB && !ctrl && !alt)
+        return later([this, back { shift }]{ focusNext(back); });
 
-    if (!held.ctrl)
+    if (!ctrl)
         return;
 
     if (e.code == KEY_W)
         later([this]{ finish(); });
     else if (e.code == KEY_S)
         later([this]{ save(); });
-    else if ((e.code == KEY_D && held.shift) || e.code == KEY_ENTER)
+    else if ((e.code == KEY_D && shift) || e.code == KEY_ENTER)
         later([this]{ send(); });
-    else if (e.code == KEY_A && held.shift)
+    else if (e.code == KEY_A && shift)
         later([this]{ chooseFiles(); });
     else if (e.code == KEY_M)
         setMinimized();
@@ -850,7 +854,7 @@ void ComposeWindow::keyboardKeyEvent(const CZKeyboardKeyEvent &e)
             format("bigger");
         else if (e.code == KEY_MINUS || e.code == KEY_KPMINUS || e.symbol == XKB_KEY_minus)
             format("smaller");
-        else if (e.code == KEY_T && held.shift)
+        else if (e.code == KEY_T && shift)
             format("plain");
     }
 }

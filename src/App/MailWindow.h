@@ -2,6 +2,8 @@
 #define ML_MAILWINDOW_H
 
 #include <App/BaseWindow.h>
+#include <CZ/Marco/MApp.h>
+#include <CZ/Marco/MCommands.h>
 #include <App/ComposeWindow.h>
 #include <App/MessageList.h>
 #include <App/MessageViewer.h>
@@ -18,7 +20,6 @@
 #include <map>
 #include <set>
 
-namespace CZ::HNClientAPI { class HNTopbar; class HNObject; class HNAction; class HNToggle; }
 
 namespace ML
 {
@@ -48,16 +49,6 @@ protected:
     void keyboardKeyEvent(const CZ::CZKeyboardKeyEvent &e) override;
 
 private:
-    struct Command
-    {
-        std::string title, shortcut;
-        uint32_t key { 0 };
-        bool ctrl {}, shift {}, alt {};
-        std::function<void()> run;
-        std::function<bool()> enabled;
-        std::function<bool()> checked;
-    };
-
     /// What's selected in the sidebar: the ones of all the accounts for a role, or a mailbox.
     struct Place
     {
@@ -89,10 +80,6 @@ private:
     /* Commands */
 
     void addCommands() noexcept;
-    void add(const std::string &id, const std::string &title, const std::string &shortcut, std::function<void()> run,
-             std::function<bool()> enabled = {}, std::function<bool()> checked = {}) noexcept;
-    void buildMenuBar() noexcept;
-    void updateMenuBar() noexcept;
     bool shortcut(const CZ::CZKeyboardKeyEvent &e) noexcept;
 
     /// @p keys: which messages (empty: the ones selected).
@@ -165,12 +152,7 @@ private:
 
     /* Commands and menus */
 
-    std::map<std::string, Command> m_commands;
-    std::vector<std::string> m_commandOrder;
-    std::shared_ptr<CZ::HNClientAPI::HNTopbar> m_topbar;
-    std::vector<std::shared_ptr<CZ::HNClientAPI::HNObject>> m_menuObjects;
-    std::vector<std::pair<std::string, std::shared_ptr<CZ::HNClientAPI::HNAction>>> m_menuActions;
-    std::vector<std::pair<std::string, std::shared_ptr<CZ::HNClientAPI::HNToggle>>> m_menuToggles;
+    CZ::MCommands m_commands { this };
 
     CZ::MFileChooser m_chooser;
     std::vector<std::unique_ptr<ComposeWindow>> m_composers;
