@@ -4,7 +4,6 @@
 #include <CZ/AK/AKApp.h>
 #include <CZ/AK/AKClipboard.h>
 #include <CZ/AK/AKTheme.h>
-#include <CZ/Core/CZCore.h>
 #include <CZ/Core/CZKeymap.h>
 #include <CZ/Core/CZWeak.h>
 #include <CZ/Core/Events/CZKeyboardKeyEvent.h>
@@ -245,10 +244,7 @@ void LetterEditor::paste(bool plain) noexcept
 
 void LetterEditor::keyboardKeyEvent(const CZKeyboardKeyEvent &e)
 {
-    const auto keymap { CZCore::Get()->keymap() };
-    const auto held { [&keymap](const char *mod){ return keymap && xkb_state_mod_name_is_active(keymap->state(), mod, XKB_STATE_MODS_DEPRESSED) > 0; } };
-
-    if (e.isPressed && e.code == KEY_V && held(XKB_MOD_NAME_CTRL) && held(XKB_MOD_NAME_SHIFT))
+    if (e.isPressed && e.code == KEY_V && CZKeymap::CtrlHeld() && CZKeymap::ShiftHeld())
     {
         e.accept();
         return paste(true);

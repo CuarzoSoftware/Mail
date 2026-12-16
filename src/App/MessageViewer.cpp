@@ -1,9 +1,9 @@
 #include <App/MessageViewer.h>
 #include <App/App.h>
 #include <App/Paint.h>
+#include <CZ/Marco/MApp.h>
 #include <CZ/AK/AKApp.h>
 #include <CZ/AK/AKTheme.h>
-#include <CZ/Core/Utils/CZProcess.h>
 #include <CZ/Core/CZTime.h>
 #include <CZ/Core/Events/CZLayoutEvent.h>
 #include <CZ/Core/Events/CZPointerButtonEvent.h>
@@ -658,7 +658,7 @@ MessageViewer::MessageViewer(AKNode *parent) noexcept : AKContainer(YGFlexDirect
     m_none.setFontSize(20.f);
     m_none.setTextColor(AKTheme::TertiaryLabel);
     m_addAccount.setVisible(false);
-    m_addAccount.onClick.subscribe(this, [](const CZPointerButtonEvent &){ CZProcess::SpawnDetached({ "cz-settings", "accounts" }); });
+    m_addAccount.onClick.subscribe(this, [](const CZPointerButtonEvent &){ MApp::Get()->launch({ "cz-settings", "accounts" }); });
     m_middle.layout().setPositionType(YGPositionTypeAbsolute);
     m_middle.layout().setWidthPercent(100.f);
     m_middle.layout().setHeightPercent(100.f);

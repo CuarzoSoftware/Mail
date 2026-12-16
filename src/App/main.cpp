@@ -6,7 +6,6 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
-#include <filesystem>
 #include <string>
 #include <vector>
 
@@ -15,8 +14,7 @@ using namespace ML;
 
 int main(int argc, char **argv)
 {
-    App::Request request { App::Request::Open };
-    std::string what;
+    MAppRequest request;
 
     for (int i = 1; i < argc; i++)
     {
@@ -24,23 +22,13 @@ int main(int argc, char **argv)
 
         if (arg == "--show" && i + 1 < argc)
         {
-            request = App::Request::Show;
-            what = argv[++i];
+            request.action = "show";
+            request.parameters = { argv[++i] };
         }
         else if (arg == "--compose")
-            request = App::Request::Compose;
-        else if (StartsWithNoCase(arg, "mailto:"))
-        {
-            request = App::Request::Compose;
-            what = arg;
-        }
+            request.action = "compose";
         else if (!arg.starts_with('-'))
-        {
-            // Another launch may be in other directory
-            std::error_code ec;
-            request = App::Request::Open;
-            what = StartsWithNoCase(arg, "file:") ? arg : std::filesystem::absolute(arg, ec).string();
-        }
+            request.files = { arg }; // Or a mailto: link
         else
         {
             printf("Usage: cz-mail [--show MESSAGE | --compose | mailto:ADDRESS | FILE.eml]\n\n"
@@ -57,7 +45,7 @@ int main(int argc, char **argv)
     }
 
     // Already running: that one does it
-    if (App::AskRunning(request, what))
+    if (request.send("org.cuarzo.Mail"))
         return 0;
 
     auto app { MApp::Make() };
@@ -68,17 +56,17 @@ int main(int argc, char **argv)
     app->setAppId("org.cuarzo.Mail");
     MTheme::CSDMoveOutset = 60; // The window is also dragged by the space above the title
     App::Load();
-    App::InitBus();
+    app->setRequestHandler(App::Handle);
     App::InitMenuBar();
 
     // Only what was asked for (a message to write, a file), or the main window
-    if (request == App::Request::Open && what.empty())
+    if (request.action.empty() && request.files.empty())
     {
         App::Window().setMapped(true);
         App::AskForAccounts();
     }
     else
-        App::Do(request, what);
+        App::Handle(request);
 
     // For scripts and tests: commands run a second apart ("new-message,close")
     std::vector<std::string> commands;

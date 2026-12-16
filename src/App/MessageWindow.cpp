@@ -6,7 +6,6 @@
 #include <linux/input-event-codes.h>
 
 #include <CZ/Core/CZKeymap.h>
-#include <CZ/Core/CZCore.h>
 
 using namespace CZ;
 
@@ -85,8 +84,7 @@ void MessageWindow::keyboardKeyEvent(const CZKeyboardKeyEvent &e)
     if (!e.isPressed)
         return;
 
-    auto keymap { CZCore::Get()->keymap() };
-    const bool ctrl { keymap && keymap->ctrl() }, shift { keymap && keymap->shift() };
+    const bool ctrl { CZKeymap::CtrlHeld() }, shift { CZKeymap::ShiftHeld() };
 
     if (!ctrl)
         return;

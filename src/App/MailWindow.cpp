@@ -1,6 +1,6 @@
 #include <App/MailWindow.h>
 #include <App/App.h>
-#include <CZ/Core/CZCore.h>
+#include <CZ/Marco/MApp.h>
 #include <CZ/Core/CZKeymap.h>
 #include <CZ/AK/AKApp.h>
 #include <CZ/AK/AKScene.h>
@@ -14,7 +14,6 @@
 #include <CZ/Core/Events/CZKeyboardKeyEvent.h>
 #include <CZ/Core/Events/CZPointerButtonEvent.h>
 #include <CZ/Core/Events/CZWindowStateEvent.h>
-#include <CZ/Core/Utils/CZProcess.h>
 #include <linux/input-event-codes.h>
 #include <algorithm>
 #include <unordered_map>
@@ -393,12 +392,12 @@ void MailWindow::setViewer(MessageViewer &viewer, BaseWindow &window) noexcept
     };
 }
 
-void MailWindow::present() noexcept
+void MailWindow::present(const std::string &activationToken) noexcept
 {
     if (!mapped())
         setMapped(true);
 
-    activate();
+    activate(activationToken);
 }
 
 bool MailWindow::hasWindows() const noexcept
@@ -1201,7 +1200,7 @@ void MailWindow::openComposer(Letter draft) noexcept
         present();
         return ask("There’s no account to send messages from.", "Add one in System Settings › Internet Accounts.", { "Cancel", "Open Settings" }, [](size_t button){
             if (button == 1)
-                CZProcess::SpawnDetached({ "cz-settings", "accounts" });
+                MApp::Get()->launch({ "cz-settings", "accounts" });
         });
     }
 
@@ -1454,7 +1453,7 @@ void MailWindow::openSettings() noexcept
     } };
 
     d->addButton("Internet Accounts…", MDialog::Role::Normal, [keep]{
-        CZProcess::SpawnDetached({ "cz-settings", "accounts" });
+        MApp::Get()->launch({ "cz-settings", "accounts" });
         return keep();
     });
     d->addButton("Done", MDialog::Role::Default, keep);
@@ -1755,8 +1754,7 @@ bool MailWindow::shortcut(const CZKeyboardKeyEvent &e) noexcept
 {
     const uint32_t code { e.code == KEY_DELETE ? uint32_t(KEY_BACKSPACE) : e.code };
     const bool typing { dynamic_cast<AKCoreTextEditor*>(scene().keyboardFocus()) != nullptr };
-    auto keymap { CZCore::Get()->keymap() };
-    const bool ctrl { keymap && keymap->ctrl() }, shift { keymap && keymap->shift() }, alt { keymap && keymap->alt() };
+    const bool ctrl { CZKeymap::CtrlHeld() }, shift { CZKeymap::ShiftHeld() }, alt { CZKeymap::AltHeld() };
 
     // Out of the search
     if (typing && (code == KEY_ESC || code == KEY_DOWN) && !ctrl)

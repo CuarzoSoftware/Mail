@@ -4,14 +4,12 @@
 #include <CZ/AK/AKScene.h>
 #include <CZ/AK/AKTheme.h>
 #include <CZ/Core/CZCore.h>
-#include <CZ/Core/CZKeymap.h>
 #include <CZ/Core/CZMouseSettings.h>
 #include <CZ/Core/CZTime.h>
 #include <CZ/Core/Events/CZPointerButtonEvent.h>
 #include <CZ/Core/Events/CZPointerMoveEvent.h>
 #include <CZ/Core/Events/CZWindowStateEvent.h>
 #include <CZ/skia/core/SkPaint.h>
-#include <linux/input-event-codes.h>
 #include <xkbcommon/xkbcommon-names.h>
 #include <xkbcommon/xkbcommon.h>
 #include <algorithm>

@@ -3,6 +3,7 @@
 
 #include <Model/Store.h>
 #include <CZ/Core/CZSignal.h>
+#include <CZ/Marco/MAppRequest.h>
 #include <filesystem>
 #include <functional>
 #include <memory>
@@ -100,15 +101,9 @@ namespace App
     /// The bar's app menu: its name, About and Settings (see MApp::setAbout()).
     void InitMenuBar() noexcept;
 
-    /// Owns `org.cuarzo.Mail` on the session bus, so launching it again shows this one (see main()).
-    void InitBus() noexcept;
-
-    /// What another launch can ask for: Open (a message file, or nothing), Show (Message::key()), Compose (a mailto: link, or nothing).
-    enum class Request { Open, Show, Compose };
-
-    /// Asks the instance already running to do it. False: none runs.
-    bool AskRunning(Request request, const std::string &what = {}) noexcept;
-    void Do(Request request, const std::string &what) noexcept;
+    /// What it's launched for (again, while it's running, see main()): comes forward, opens files
+    /// (messages) and mailto: links, "compose"s a message or "show"s one (its Message::key()).
+    void Handle(const CZ::MAppRequest &request) noexcept;
 }
 
 }

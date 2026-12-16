@@ -4,13 +4,11 @@
 #include <CZ/Services/SVAccounts.h>
 #include <CZ/AK/AKApp.h>
 #include <CZ/AK/AKClipboard.h>
-#include <CZ/Core/CZBus.h>
 #include <CZ/Core/CZEventSource.h>
 #include <CZ/Core/CZTimer.h>
 #include <CZ/Core/Utils/CZProcess.h>
 #include <CZ/Marco/MApp.h>
 #include <CZ/Heaven/Client/HNClient.h>
-#include <systemd/sd-bus.h>
 #include <algorithm>
 #include <cstdio>
 #include <deque>
@@ -26,8 +24,6 @@ namespace fs = std::filesystem;
 namespace ML::App
 {
 
-static constexpr const char *BusName { "org.cuarzo.Mail" };
-static constexpr const char *BusPath { "/org/cuarzo/Mail" };
 static constexpr const char *AppId { "org.cuarzo.Mail" };   // For the Internet accounts
 static constexpr size_t MaxUndo { 50 };
 
@@ -41,8 +37,6 @@ struct Step
 static Shown s_data;
 static std::deque<Step> s_undo;
 static std::unique_ptr<MailWindow> s_window;
-static std::shared_ptr<CZBus> s_bus;
-static sd_bus_slot *s_object { nullptr };
 static std::shared_ptr<SVAccounts> s_accounts;
 static std::shared_ptr<CZEventSource> s_watch;
 static std::unique_ptr<CZTimer> s_reload, s_syncingCheck;
@@ -570,69 +564,21 @@ void InitMenuBar() noexcept
         });
 }
 
-/* ---------------------------------------- Single instance ---------------------------------------- */
+/* ---------------------------------------- Asked for ---------------------------------------- */
 
-void Do(Request request, const std::string &what) noexcept
+void Handle(const MAppRequest &request) noexcept
 {
-    switch (request)
-    {
-    case Request::Open:     what.empty() ? Window().present() : Window().openFile(what); break;
-    case Request::Show:     Window().present(); Window().reveal(what); break;
-    case Request::Compose:  Window().compose(what); break;
-    }
-}
+    if (request.action == "compose")
+        return Window().compose("");
 
-template <Request R>
-static int Method(sd_bus_message *m, void *, sd_bus_error *)
-{
-    const char *what { nullptr };
+    if (request.action == "show" || request.files.empty())
+        Window().present(request.activationToken);
 
-    if (sd_bus_message_read(m, "s", &what) < 0)
-        return -EINVAL;
+    if (request.action == "show")
+        return Window().reveal(request.parameter());
 
-    // From the event loop (not inside the bus callback)
-    CZTimer::OneShot(0, [what = std::string(what)](CZTimer*){ Do(R, what); });
-    return sd_bus_reply_method_return(m, "");
-}
-
-static const sd_bus_vtable MailVTable[] {
-    SD_BUS_VTABLE_START(0),
-    SD_BUS_METHOD("Open", "s", "", Method<Request::Open>, SD_BUS_VTABLE_UNPRIVILEGED),
-    SD_BUS_METHOD("Show", "s", "", Method<Request::Show>, SD_BUS_VTABLE_UNPRIVILEGED),
-    SD_BUS_METHOD("Compose", "s", "", Method<Request::Compose>, SD_BUS_VTABLE_UNPRIVILEGED),
-    SD_BUS_VTABLE_END
-};
-
-void InitBus() noexcept
-{
-    s_bus = CZBus::GetOrMakeUser();
-
-    if (!s_bus)
-        return;
-
-    if (sd_bus_add_object_vtable(s_bus->bus(), &s_object, BusPath, BusName, MailVTable, nullptr) >= 0)
-        sd_bus_request_name(s_bus->bus(), BusName, 0);
-}
-
-bool AskRunning(Request request, const std::string &what) noexcept
-{
-    sd_bus *bus { nullptr };
-
-    if (sd_bus_open_user(&bus) < 0)
-        return false;
-
-    static constexpr const char *methods[] { "Open", "Show", "Compose" };
-    sd_bus_message *call { nullptr };
-    sd_bus_error error SD_BUS_ERROR_NULL;
-    bool done { sd_bus_message_new_method_call(bus, &call, BusName, BusPath, BusName, methods[int(request)]) >= 0 &&
-                sd_bus_message_set_auto_start(call, false) >= 0 };
-
-    done = done && sd_bus_message_append(call, "s", what.c_str()) >= 0 && sd_bus_call(bus, call, 2000000, &error, nullptr) >= 0;
-
-    sd_bus_error_free(&error);
-    sd_bus_message_unref(call);
-    sd_bus_flush_close_unref(bus);
-    return done;
+    for (const std::string &file : request.files)
+        StartsWithNoCase(file, "mailto:") ? Window().compose(file) : Window().openFile(file);
 }
 
 }

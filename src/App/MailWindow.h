@@ -36,7 +36,7 @@ public:
     MailWindow() noexcept;
     ~MailWindow() noexcept;
 
-    void present() noexcept;
+    void present(const std::string &activationToken = {}) noexcept;
     void openFile(const std::string &path) noexcept;        ///< A message saved (.eml)
     void reveal(const std::string &key) noexcept;           ///< Shows a message ("outbox": what waits to be sent)
     void compose(const std::string &link) noexcept;         ///< A mailto: link, or a new message
