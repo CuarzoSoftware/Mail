@@ -121,9 +121,7 @@ private:
     CZ::AKSidebarList m_mailboxes { &sidebar.content };
     CZ::AKContainer m_undoBox { YGFlexDirectionRow, false, &sidebar.content };
     CZ::AKButton m_undoSend { "Undo Send", &m_undoBox };
-    std::map<std::string, std::unique_ptr<CZ::AKText>> m_counts;                    // By row
-    std::map<std::string, std::unique_ptr<CZ::AKActivityIndicator>> m_spinners;     // By account
-    std::vector<std::unique_ptr<CZ::AKIconButton>> m_sectionButtons;
+    std::map<std::string, CZ::AKSidebarSection*> m_accounts; // The sections of the sidebar
 
     CZ::AKSolidColor m_main { 0xFFFFFFFF, this };
     CZ::AKEdgeShadow m_sidebarShadow { CZ::CZEdgeLeft, &m_main };

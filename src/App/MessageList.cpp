@@ -56,7 +56,7 @@ void MessageList::Row::draw(SkCanvas &c, const SkSize &size)
         return;
 
     const Item &item { m_list.m_items[m_index] };
-    const bool selected { m_list.m_selected.contains(item.id) }, active { m_list.activated() };
+    const bool selected { m_list.selected(item.id) }, active { m_list.activated() };
     const auto color { [this](const CZAdaptiveColor &c){ return c.resolve(colorScheme()); } };
     const SkColor label { selected && active ? SK_ColorWHITE : color(AKTheme::Label) };
     const SkColor secondary { selected && active ? SkColor(0xD9FFFFFF) : color(AKTheme::SecondaryLabel) };
@@ -70,7 +70,7 @@ void MessageList::Row::draw(SkCanvas &c, const SkSize &size)
         paint.setColor(color(active ? AKTheme::ControlAccent : AKTheme::UnemphasizedSelectedContentBackground));
         c.drawRoundRect(SkRect::MakeWH(size.width(), size.height()), 7.f, 7.f, paint);
     }
-    else if (m_index + 1 < m_list.m_items.size() && !m_list.m_selected.contains(m_list.m_items[m_index + 1].id))
+    else if (m_index + 1 < m_list.m_items.size() && !m_list.selected(m_list.m_items[m_index + 1].id))
     {
         paint.setColor(color(AKTheme::Separator));
         c.drawRect(SkRect::MakeLTRB(Left, size.height() - 1.f, right, size.height()), paint);
@@ -145,9 +145,9 @@ void MessageList::Row::draw(SkCanvas &c, const SkSize &size)
 
 /* ----------------------------------------- MessageList ----------------------------------------- */
 
-MessageList::MessageList(AKNode *parent) noexcept : AKListView(parent)
+MessageList::MessageList(AKNode *parent) noexcept : AKSelectableList(parent)
 {
-    setKeyboardScrolling(false); // The arrow keys move the selection
+    setBindsRowAbove(true); // It draws the line between them
     setRowHeight(RowHeight);
     setContentPadding(8.f);
     setRowBackground(AKTheme::WindowBackground);
@@ -159,8 +159,8 @@ MessageList::MessageList(AKNode *parent) noexcept : AKListView(parent)
 
 const MessageList::Item *MessageList::item(const std::string &id) const noexcept
 {
-    const size_t i { indexOf(id) };
-    return i == None ? nullptr : &m_items[i];
+    const size_t i { m_selection.indexOf(id) };
+    return i == AKSelection::None ? nullptr : &m_items[i];
 }
 
 std::string MessageList::itemOf(const std::string &key) const noexcept
@@ -177,48 +177,19 @@ void MessageList::setItems(std::vector<Item> items) noexcept
     if (items == m_items)
         return;
 
-    const auto was { std::exchange(m_items, std::move(items)) };
-    const auto before { m_selected };
-    m_selected.clear();
+    m_items = std::move(items);
 
     // A conversation with a new message is still the same one
-    for (const std::string &id : before)
-        if (const std::string now { itemOf(id) }; !now.empty())
-        {
-            m_selected.insert(now);
+    for (const std::string &id : AKSelection::Ids(m_selection.selected()))
+        if (const std::string now { itemOf(id) }; !now.empty() && now != id)
+            m_selection.rename(id, now);
 
-            if (m_anchor == id)
-                m_anchor = now;
-
-            if (m_cursor == id)
-                m_cursor = now;
-        }
-
-    setItemCount(m_items.size());
-    reloadItems();
-
-    if (before != m_selected)
-        onSelectionChanged.notify();
-}
-
-size_t MessageList::indexOf(const std::string &id) const noexcept
-{
-    for (size_t i = 0; i < m_items.size(); i++)
-        if (m_items[i].id == id)
-            return i;
-
-    return None;
-}
-
-std::vector<std::string> MessageList::selection() const noexcept
-{
-    std::vector<std::string> out;
+    std::vector<std::string> ids;
 
     for (const Item &item : m_items)
-        if (m_selected.contains(item.id))
-            out.push_back(item.id);
+        ids.push_back(item.id);
 
-    return out;
+    setRows(std::move(ids));
 }
 
 std::vector<std::string> MessageList::selectedKeys() const noexcept
@@ -226,7 +197,7 @@ std::vector<std::string> MessageList::selectedKeys() const noexcept
     std::vector<std::string> out;
 
     for (const Item &item : m_items)
-        if (m_selected.contains(item.id))
+        if (selected(item.id))
             out.insert(out.end(), item.keys.begin(), item.keys.end());
 
     return out;
@@ -238,7 +209,7 @@ std::string MessageList::afterSelection() const noexcept
     bool passed { false };
 
     for (const Item &item : m_items)
-        if (m_selected.contains(item.id))
+        if (selected(item.id))
         {
             passed = true;
             after.clear(); // After the last one of them
@@ -249,204 +220,6 @@ std::string MessageList::afterSelection() const noexcept
             after = item.id;
 
     return after.empty() ? before : after;
-}
-
-void MessageList::changed(const std::set<std::string> &before) noexcept
-{
-    if (before == m_selected)
-        return;
-
-    // Also the one above each: the line between them
-    for (size_t i = 0; i < m_items.size(); i++)
-        if (before.contains(m_items[i].id) != m_selected.contains(m_items[i].id))
-        {
-            reloadItem(i);
-
-            if (i > 0)
-                reloadItem(i - 1);
-        }
-
-    onSelectionChanged.notify();
-}
-
-void MessageList::select(const std::vector<std::string> &ids, bool reveal) noexcept
-{
-    const auto before { m_selected };
-    m_selected.clear();
-
-    for (const std::string &id : ids)
-        if (indexOf(id) != None)
-            m_selected.insert(id);
-
-    if (!ids.empty())
-    {
-        m_anchor = m_cursor = ids.front();
-
-        if (const size_t index { indexOf(ids.front()) }; reveal && index != None)
-            scrollToItem(index);
-    }
-
-    changed(before);
-}
-
-void MessageList::selectAll() noexcept
-{
-    const auto before { m_selected };
-
-    for (const Item &item : m_items)
-        m_selected.insert(item.id);
-
-    changed(before);
-}
-
-void MessageList::move(int by, bool extend) noexcept
-{
-    if (m_items.empty())
-        return;
-
-    const size_t at { indexOf(m_cursor) };
-    const int64_t from { at == None || m_selected.empty() ? (by > 0 ? -1 : int64_t(m_items.size())) : int64_t(at) };
-    const size_t to { size_t(std::clamp<int64_t>(from + by, 0, int64_t(m_items.size()) - 1)) };
-    const auto before { m_selected };
-    m_cursor = m_items[to].id;
-
-    if (!extend || indexOf(m_anchor) == None)
-        m_anchor = m_cursor;
-
-    m_selected.clear();
-    const auto [first, last] { std::minmax({ indexOf(m_anchor), to }) };
-
-    for (size_t i = first; i <= last; i++)
-        m_selected.insert(m_items[i].id);
-
-    scrollToItem(to);
-    changed(before);
-}
-
-size_t MessageList::underPointer() const noexcept
-{
-    const auto index { indexAt(AKApp::Get()->pointer().pos()) };
-    return index && *index < m_items.size() ? *index : None;
-}
-
-void MessageList::pointerButtonEvent(const CZPointerButtonEvent &e)
-{
-    AKListView::pointerButtonEvent(e);
-
-    if (e.button == BTN_RIGHT && e.pressed)
-    {
-        const size_t index { underPointer() };
-
-        if (index != None && !m_selected.contains(m_items[index].id))
-            select({ m_items[index].id }, false);
-
-        if (onContextMenu)
-            onContextMenu(index == None ? std::string() : m_items[index].id, e);
-        return;
-    }
-
-    if (e.button != BTN_LEFT)
-        return;
-
-    if (!e.pressed)
-    {
-        const std::string pressed { std::exchange(m_pressed, {}) };
-        m_canDrag = false;
-
-        if (std::exchange(m_dragging, false))
-        {
-            if (scene() && scene()->pointerGrab() == this)
-                scene()->setPointerGrab(nullptr);
-
-            if (onDragEnd)
-                onDragEnd(true);
-        }
-        else if (!pressed.empty())
-            select({ pressed }, false);
-
-        return;
-    }
-
-    const size_t index { underPointer() };
-
-    if (index == None)
-    {
-        m_lastClick.clear();
-        return;
-    }
-
-    auto keymap { CZCore::Get()->keymap() };
-    const auto held { [&keymap](const char *mod){
-        return keymap && xkb_state_mod_name_is_active(keymap->state(), mod, XKB_STATE_MODS_DEPRESSED) > 0; } };
-    const std::string id { m_items[index].id };
-    const auto before { m_selected };
-    m_pressed.clear();
-
-    if (held(XKB_MOD_NAME_CTRL))
-    {
-        if (!m_selected.erase(id))
-            m_selected.insert(id);
-
-        m_anchor = m_cursor = id;
-        return changed(before);
-    }
-
-    if (held(XKB_MOD_NAME_SHIFT) && indexOf(m_anchor) != None)
-    {
-        const auto [first, last] { std::minmax({ indexOf(m_anchor), index }) };
-        m_selected.clear();
-
-        for (size_t i = first; i <= last; i++)
-            m_selected.insert(m_items[i].id);
-
-        m_cursor = id;
-        return changed(before);
-    }
-
-    m_canDrag = true;
-    m_pressPos = AKApp::Get()->pointer().pos();
-
-    const UInt64 now { CZTime::Ms() };
-    const bool twice { m_lastClick == id && now - m_lastClickMs < CZMouseSettings::DoubleClickMs() };
-    m_lastClick = twice ? std::string() : id;
-    m_lastClickMs = now;
-
-    if (m_selected.contains(id) && m_selected.size() > 1)
-        m_pressed = id;
-    else
-        select({ id }, false);
-
-    if (twice && onOpen)
-    {
-        m_canDrag = false;
-        onOpen(id);
-    }
-}
-
-void MessageList::pointerMoveEvent(const CZPointerMoveEvent &e)
-{
-    AKListView::pointerMoveEvent(e);
-
-    if (!m_canDrag)
-        return;
-
-    const SkPoint pos { AKApp::Get()->pointer().pos() };
-
-    if (!m_dragging && SkPoint::Distance(pos, m_pressPos) < 6.f)
-        return;
-
-    // Moves keep coming outside of the list
-    if (!std::exchange(m_dragging, true) && scene())
-        scene()->setPointerGrab(this);
-
-    if (onDrag)
-        onDrag(pos);
-}
-
-void MessageList::windowStateEvent(const CZWindowStateEvent &e)
-{
-    AKListView::windowStateEvent(e);
-    reloadItems();
 }
 
 }

@@ -86,7 +86,7 @@ void MessageWindow::keyboardKeyEvent(const CZKeyboardKeyEvent &e)
         return;
 
     auto keymap { CZCore::Get()->keymap() };
-    const bool ctrl { keymap && keymap->ctrl() }, shift { keymap && keymap->shift() }, alt { keymap && keymap->alt() };
+    const bool ctrl { keymap && keymap->ctrl() }, shift { keymap && keymap->shift() };
 
     if (!ctrl)
         return;

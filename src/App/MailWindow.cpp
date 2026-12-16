@@ -74,12 +74,8 @@ MailWindow::MailWindow() noexcept
 
     App::OnChanged().subscribe(this, [this]{ reload(); });
     App::OnSyncingChanged().subscribe(this, [this]{
-        for (auto &[account, spinner] : m_spinners)
-        {
-            const bool syncing { App::Syncing(account) };
-            spinner->setVisible(syncing);
-            syncing ? spinner->start() : spinner->stop();
-        }
+        for (auto &[account, section] : m_accounts)
+            section->setBusy(App::Syncing(account));
         updateStatus();
     });
     App::OnProblem().subscribe(this, [this](const std::string &title, const std::string &text){
@@ -119,9 +115,7 @@ MailWindow::~MailWindow() noexcept
 
     m_composers.clear();
     m_windows.clear();
-    m_spinners.clear();
-    m_counts.clear();
-    m_sectionButtons.clear();
+    m_accounts.clear();
     m_tools.clear();
     m_gaps.clear();
 }
@@ -302,22 +296,17 @@ void MailWindow::buildLayout() noexcept
         m_drag.layout().setPosition(YGEdgeTop, pos.y() - float(worldRect().y()) + 8.f);
         m_dropKey.clear();
 
-        for (AKSidebarItem *item : m_mailboxes.items())
-        {
-            const Place place { Place::From(item->id) };
+        const AKSidebarItem *target { m_mailboxes.setDropTargetAt(pos, [this](const AKSidebarItem &item){
+            const Place place { Place::From(item.id) };
             const Mailbox *box { App::Data().mailbox(place.account, place.box) };
-            const bool over { m_sidebarShown && box && box->selectable && box->role != Role::Outbox && item->worldRect().contains(int(pos.x()), int(pos.y())) };
-            item->setDropTarget(over);
-
-            if (over)
-                m_dropKey = item->id;
-        }
+            return m_sidebarShown && box && box->selectable && box->role != Role::Outbox;
+        }) };
+        m_dropKey = target ? target->id : std::string();
     };
     m_list.onDragEnd = [this](bool done){
         m_drag.setVisible(false);
 
-        for (AKSidebarItem *item : m_mailboxes.items())
-            item->setDropTarget(false);
+        m_mailboxes.clearDropTarget();
 
         if (const std::string key { std::exchange(m_dropKey, {}) }; done && !key.empty())
             later([this, key, keys { m_list.selectedKeys() }]{ moveTo(keys, key); });
@@ -596,9 +585,7 @@ void MailWindow::reloadSidebar() noexcept
     if (now != m_sidebarWas)
     {
         m_sidebarWas = now;
-        m_spinners.clear();
-        m_counts.clear();
-        m_sectionButtons.clear();
+        m_accounts.clear();
         m_mailboxes.clear();
 
         for (const Section &s : sections)
@@ -607,69 +594,39 @@ void MailWindow::reloadSidebar() noexcept
 
             for (const Row &r : s.rows)
             {
-                if (s.collapsed)
-                    break;
-
                 AKSidebarItem &item { section.addItem(r.title, r.icon, CZAdaptiveColor(0), r.key) };
                 item.setIconColor(r.selectable ? AKTheme::SystemBlue : AKTheme::SecondaryLabel);
                 item.setEmphasizesSelection(false);
-                item.label.layout().setFlexGrow(1.f);
-                item.layout().setPadding(YGEdgeLeft, 6.f + float(r.level) * 14.f);
+                item.setLevel(UInt32(r.level));
                 item.onContextMenu.subscribe(this, [this, key { r.key }](const CZPointerButtonEvent &e){ showMailboxMenu(key, e); });
-                auto &count { m_counts[r.key] = std::make_unique<AKText>("", &item) };
-                count->setPassive();
-                count->setFontSize(12.f);
-                count->setTextColor(AKTheme::SecondaryLabel);
-                count->layout().setFlexShrink(0.f);
             }
 
             if (s.account.empty())
                 continue;
 
-            const auto corner { [&section](AKNode &node, float right, float top){
-                node.setParent(&section);
-                node.layout().setPositionType(YGPositionTypeAbsolute);
-                node.layout().setPosition(YGEdgeRight, right);
-                node.layout().setPosition(YGEdgeTop, top);
-            } };
-            auto &chevron { m_sectionButtons.emplace_back(std::make_unique<AKIconButton>(s.collapsed ? "chevron_right" : "expand_more", 18)) };
-            chevron->setIconColor(AKTheme::SecondaryLabel);
-            corner(*chevron, 2.f, 4.f);
-            chevron->onClick.subscribe(this, [this, id { s.account }](const CZPointerButtonEvent &){
-                later([id]{
-                    App::EditSettings([&id](Settings &settings){
-                        if (!std::erase(settings.collapsed, id))
-                            settings.collapsed.push_back(id);
-                    });
+            section.setCollapsible(true);
+            section.setCollapsed(s.collapsed);
+            section.onCollapsedChanged.subscribe(this, [id { s.account }](bool collapsed){
+                App::EditSettings([&](Settings &settings){
+                    std::erase(settings.collapsed, id);
+
+                    if (collapsed)
+                        settings.collapsed.push_back(id);
                 });
             });
-
-            if (!s.problem.empty())
-            {
-                auto &warning { m_sectionButtons.emplace_back(std::make_unique<AKIconButton>("error", 18)) };
-                warning->setIconColor(AKTheme::SystemOrange);
-                corner(*warning, 38.f, 4.f);
-                warning->onClick.subscribe(this, [this, problem { s.problem }, name { s.title }](const CZPointerButtonEvent &){
-                    later([=, this]{ tell("“" + name + "” couldn’t be updated.", problem); });
-                });
-            }
-
-            auto &spinner { m_spinners[s.account] = std::make_unique<AKActivityIndicator>(12) };
-            corner(*spinner, 22.f, 7.f);
-            spinner->setVisible(App::Syncing(s.account));
-
-            if (App::Syncing(s.account))
-                spinner->start();
+            section.setProblem(!s.problem.empty());
+            section.onProblemClicked.subscribe(this, [this, problem { s.problem }, name { s.title }]{
+                later([=, this]{ tell("“" + name + "” couldn’t be updated.", problem); });
+            });
+            section.setBusy(App::Syncing(s.account));
+            m_accounts[s.account] = &section;
         }
     }
 
     for (const Section &s : sections)
         for (const Row &r : s.rows)
-            if (const auto it { m_counts.find(r.key) }; it != m_counts.end())
-            {
-                it->second->setText(r.count ? std::to_string(r.count) : "");
-                it->second->setVisible(r.count > 0);
-            }
+            if (AKSidebarItem *item { m_mailboxes.item(r.key) })
+                item->setCount(r.count);
 
     if (AKSidebarItem *item { m_mailboxes.item(m_place.key()) }; item != m_mailboxes.selectedItem())
         m_mailboxes.setSelectedItem(item);
@@ -1473,7 +1430,7 @@ void MailWindow::openSettings() noexcept
 
     auto &title { d->own(std::make_unique<AKText>("Signature", &d->content)) };
     title.setFontSize(13.f);
-    auto &box { d->own(std::make_unique<TextBox>(AKTheme::TextBackground.resolve(colorScheme()), CZBorderRadius::Make(6), &d->content)) };
+    auto &box { d->own(std::make_unique<TextBox>(AKTheme::TextBackground, CZBorderRadius::Make(6), &d->content)) };
     box.setStrokeWidth(1);
     box.setStrokeColor(AKTheme::Separator);
     box.layout().setHeight(84.f);
