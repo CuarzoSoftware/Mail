@@ -58,7 +58,7 @@ public:
 private:
     void link() noexcept;
 
-    struct Cached { std::filesystem::file_time_type time; std::vector<Message> messages; };
+    struct Cached { std::filesystem::file_time_type time; bool recent { false }; std::vector<Message> messages; };
     std::map<std::string, std::map<std::string, Cached>> m_cache;   // The indexes as they are in disk
     std::map<std::string, std::map<std::string, Message>> m_pending; // Messages of changes, by id
     std::unordered_map<std::string, const Message*> m_byKey;

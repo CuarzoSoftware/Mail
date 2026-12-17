@@ -1,5 +1,6 @@
 #include <Model/Store.h>
 #include <algorithm>
+#include <chrono>
 #include <numeric>
 #include <sstream>
 
@@ -194,8 +195,11 @@ void Store::load(const std::vector<std::string> &ids) noexcept
             if (ec)
                 continue;
 
-            if (Cached &c { cache[m.name] }; c.time != time)
+            if (Cached &c { cache[m.name] }; c.time != time || c.recent)
             {
+                // Just written: if it's written again right away its time may be the same (clocks
+                // tick every few ms), so it's read again the next time
+                c.recent = fs::file_time_type::clock::now() - time < std::chrono::milliseconds(100);
                 c.messages = files.index(m.name);
                 c.time = time;
             }

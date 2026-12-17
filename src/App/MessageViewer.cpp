@@ -13,6 +13,7 @@
 #include <CZ/skia/effects/SkGradientShader.h>
 #include <linux/input-event-codes.h>
 #include <algorithm>
+#include <cmath>
 
 using namespace CZ;
 
