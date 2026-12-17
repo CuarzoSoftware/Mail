@@ -39,7 +39,7 @@ struct Rich
         Align align { Align::Left };
         List list { List::None };
         uint8_t indent { 0 }, quote { 0 };
-        std::vector<Run> runs;
+        std::vector<Run> runs {};
 
         void add(std::string_view text, const Style &style) noexcept;
         void add(std::string_view text) noexcept;

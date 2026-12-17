@@ -116,7 +116,6 @@ private:
     float m_width { 600.f }, m_height { 0.f }, m_scale { 1.f };
     SkCanvas *m_canvas {};
     bool m_recording { false };
-    size_t m_drawn { 0 };
     std::vector<Run> m_runs;    // In the order they're read
     Position m_from, m_to;
     std::string m_clicked;
