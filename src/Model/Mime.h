@@ -36,6 +36,7 @@ struct Attachment
     std::string id;             ///< Its Content-ID (without "<>"): how the text refers to it
     std::string data;
     bool shown { false };       ///< The text shows it: it isn't listed as a file
+    uint32_t added { 0 };       ///< A picture added while writing: its number, to make it smaller (see ComposeWindow)
 };
 
 /// The contents of a message.

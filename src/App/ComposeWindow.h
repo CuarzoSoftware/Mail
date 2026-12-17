@@ -15,7 +15,9 @@
 #include <CZ/Marco/MFileChooser.h>
 #include <CZ/Marco/Nodes/MPopUpButton.h>
 #include <filesystem>
+#include <map>
 #include <memory>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -28,6 +30,7 @@ struct Letter
     std::string account;
     Mail mail;
     Rich text;                  ///< What's written
+    std::string below;          ///< The line the signature goes before (empty: it goes at the end)
     Ref answers;                ///< The message it answers or forwards...
     uint32_t answerFlag { 0 };  ///< ...gets this flag once sent
     Ref saved;                  ///< It's in Drafts already: replaced
@@ -40,6 +43,10 @@ struct Letter
 
     /// One saved before (or waiting to be sent).
     static Letter Saved(const Message &message, const Mail &mail) noexcept;
+
+private:
+    /// Its account's signature, with its picture. After what's written: it starts in its last line.
+    Rich signature() noexcept;
 };
 
 /// Where a message is written: who to, its subject, its files and its text.
@@ -90,10 +97,35 @@ private:
     void focusNext(bool back) noexcept;
     void checkThenSend(int step) noexcept;
     void attach(Attachment file) noexcept;
-    void dropped(CZ::MDNDOffer &offer) noexcept;
+    void dropped(CZ::MDNDOffer &offer, const SkPoint &pos) noexcept;
+
+    /// Files are over the window: where they'd go.
+    void showDrop(const SkPoint &pos) noexcept;
+    void hideDrop() noexcept;
+
+    /// The place in the text at @p pos (of the window). npos: out of it.
+    size_t textAt(const SkPoint &pos) const noexcept;
     void close() noexcept;
 
+    /// Where the picture with this Content-ID is in the text (npos: it isn't).
+    size_t findPicture(const std::string &id) const noexcept;
+
+    /// The picture of the signature becomes the one of the account it's from now.
+    void updateSignature() noexcept;
+
+    /* The pictures added, compressed when it's sent (the draft keeps them as they are) */
+
+    void updatePictures() noexcept;
+    bool compressing() const noexcept;
+    void compress(Mail &mail) const noexcept;
+
     Letter m_draft;
+    std::string m_signature;                        // The Content-ID of the signature's picture
+    bool m_signs { true };                          // Others may have written it already
+    PictureQuality m_quality;
+    std::map<uint32_t, std::string> m_compressed;   // By Attachment::added. Empty: not worth it
+    std::set<uint32_t> m_pending;
+    bool m_sendWhenReady { false };
     std::string m_savedState;
     bool m_closed { false }, m_followCaret { false };
 
@@ -112,12 +144,19 @@ private:
     CZ::AKText m_fromTitle { "From:", &m_fromRow };
     CZ::MPopUpButton m_from { {}, &m_fromRow };
     CZ::AKSolidColor m_fromLine { 0, &m_fromRow };
+    CZ::AKContainer m_picturesRow { YGFlexDirectionRow, false, &m_fields };
+    CZ::AKText m_picturesTitle { "Image Quality:", &m_picturesRow };
+    CZ::MPopUpButton m_pictures { { "Original", "High", "Medium", "Low" }, &m_picturesRow };
+    CZ::AKText m_picturesSize { "", &m_picturesRow };
+    CZ::AKSolidColor m_picturesLine { 0, &m_picturesRow };
     CZ::AKToolbarButton m_more { "expand_more", &m_to.row };  // Shows Bcc
     CZ::AKContainer m_files { YGFlexDirectionRow, false, &m_main };
     std::vector<std::unique_ptr<FileChip>> m_chips;
     CZ::AKScroll m_scroll { &m_main };
     CZ::AKContainer m_page { YGFlexDirectionColumn, false, &m_scroll };
     LetterEditor m_text { &m_page };
+    CZ::AKSolidColor m_dropCaret { 0, &m_page };
+    CZ::AKRoundSolidColor m_dropArea { 0, CZ::CZBorderRadius::Make(8), this };
 
     /* People that match what's being typed */
 

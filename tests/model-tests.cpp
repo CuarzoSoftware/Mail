@@ -137,6 +137,8 @@ static void Styles() noexcept
     line({ .list = Rich::List::Numbers });
     line({ .indent = 2 }, "further");
     line({}).add("", picture);
+    picture.width = 240;
+    r.lines.back().add("", picture);
     line({});
     line({}, "On Monday, Ana wrote:");
     line({ .quote = 1 }, "quoted");
@@ -146,7 +148,8 @@ static void Styles() noexcept
     OK(!r.plain());
     OK(Rich::FromHtml(r.html()) == r);
     SAME(Rich::FromHtml(r.html()).html(), r.html());
-    SAME(r.pictures().size(), 1u);
+    SAME(r.pictures().size(), 2u);
+    SAME(Rich::FromHtml("<img src='cid:a' width='50%'>").lines[0].runs[0].style.width, 0);
     SAME(r.text(), "Hello  there & <you> here <https://example.com/?a=1&b=2>\n\nTitle\n• one\n    • inside\n• two\n1. first\n2. \n        further\n\n\nOn Monday, Ana wrote:\n> quoted\n>\n>> older https://x.org\nend");
 
     const std::string text { "Hi,\n\n> a\n>\n>> b\n\nbye" };
@@ -342,9 +345,17 @@ static void Storing() noexcept
     Settings s;
     s.signature = "a\nb";
     s.organize = false;
+    s.pictures = PictureQuality::Medium;
     OK(s.save());
     SAME(Settings::Load().signature, "a\nb");
     OK(!Settings::Load().organize);
+    OK(Settings::Load().pictures == PictureQuality::Medium);
+
+    SAME(files.signaturePicture(), "");
+    OK(files.setSignaturePicture("picture"));
+    SAME(files.signaturePicture(), "picture");
+    OK(files.setSignaturePicture(""));
+    SAME(files.signaturePicture(), "");
     std::error_code ec;
     std::filesystem::remove_all(dir, ec);
 }

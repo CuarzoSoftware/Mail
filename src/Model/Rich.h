@@ -20,6 +20,7 @@ struct Rich
         uint32_t color { 0 };       ///< ARGB, 0: the reader's
         std::string link;
         std::string picture;        ///< The Content-ID of the one that goes here (the run has no text)
+        int width { 0 };            ///< Of the picture, in px (0: as it is)
         bool operator==(const Style &) const noexcept = default;
     };
 

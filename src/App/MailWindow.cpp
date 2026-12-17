@@ -1,10 +1,15 @@
 #include <App/MailWindow.h>
 #include <App/App.h>
+#include <App/Paint.h>
+#include <App/Pictures.h>
 #include <CZ/Marco/MApp.h>
 #include <CZ/Core/CZKeymap.h>
+#include <CZ/Core/CZWeak.h>
 #include <CZ/AK/AKApp.h>
 #include <CZ/AK/AKScene.h>
 #include <CZ/AK/AKTheme.h>
+#include <CZ/AK/Nodes/AKButton.h>
+#include <CZ/AK/Nodes/AKCanvas.h>
 #include <CZ/AK/Nodes/AKCoreTextEditor.h>
 #include <CZ/AK/Nodes/AKFormRow.h>
 #include <CZ/AK/Nodes/AKFormSection.h>
@@ -15,7 +20,9 @@
 #include <CZ/Core/Events/CZPointerButtonEvent.h>
 #include <CZ/Core/Events/CZWindowStateEvent.h>
 #include <linux/input-event-codes.h>
+#include <CZ/skia/core/SkRRect.h>
 #include <algorithm>
+#include <cmath>
 #include <unordered_map>
 
 using namespace CZ;
@@ -1382,6 +1389,90 @@ protected:
     }
 };
 
+/// The picture after the signature of an account.
+class SignatureRow final : public AKFormRow
+{
+public:
+    SignatureRow(const std::string &account, AKNode *parent) noexcept : AKFormRow(App::AccountName(account), parent), m_account(account)
+    {
+        trailing.layout().setGap(YGGutterColumn, 8.f);
+
+        for (AKButton *b : { &choose, &m_remove })
+            b->setStyle(AKButton::Style::Secondary);
+
+        choose.onClick.subscribe(this, [this](const CZPointerButtonEvent &){ onChoose(); });
+        m_remove.onClick.subscribe(this, [this](const CZPointerButtonEvent &){
+            Files(m_account).setSignaturePicture("");
+            update();
+        });
+        update();
+    }
+
+    /// False: @p path isn't a picture, or it couldn't be saved.
+    bool set(const fs::path &path) noexcept
+    {
+        std::error_code ec;
+        const std::string picture { fs::file_size(path, ec) > MaxSize || ec ? std::string() : Pictures::ForSignature(ReadFile(path)) };
+        const bool ok { !picture.empty() && Files(m_account).setSignaturePicture(picture) };
+        update();
+        return ok;
+    }
+
+    std::function<void()> onChoose;
+
+private:
+    static constexpr uintmax_t MaxSize { 100 << 20 };
+
+    /// Over white, as most read it.
+    class Preview final : public AKCanvas
+    {
+    public:
+        using AKCanvas::AKCanvas;
+
+        void set(const std::string &data) noexcept
+        {
+            m_image = Paint::Picture(data, 180); // Sharp with a scale of 2
+            setVisible(m_image != nullptr);
+
+            if (!m_image)
+                return;
+
+            const float scale { std::min({ 1.f, (90.f - 2.f * Margin) / float(m_image->width()), (28.f - 2.f * Margin) / float(m_image->height()) }) };
+            layout().setWidth(std::max(10.f, std::round(float(m_image->width()) * scale) + 2.f * Margin));
+            layout().setHeight(std::max(10.f, std::round(float(m_image->height()) * scale) + 2.f * Margin));
+            redraw();
+        }
+
+    protected:
+        void draw(SkCanvas &c, const SkSize &size) override
+        {
+            SkPaint paint;
+            paint.setAntiAlias(true);
+            paint.setColor(SK_ColorWHITE);
+            c.drawRRect(SkRRect::MakeRectXY(SkRect::MakeSize(size), 4.f, 4.f), paint);
+
+            if (m_image)
+                c.drawImageRect(m_image, SkRect::MakeSize(size).makeInset(Margin, Margin), SkSamplingOptions(SkFilterMode::kLinear, SkMipmapMode::kLinear));
+        }
+
+    private:
+        static constexpr float Margin { 3.f };
+        sk_sp<SkImage> m_image;
+    };
+
+    void update() noexcept
+    {
+        const std::string picture { Files(m_account).signaturePicture() };
+        m_preview.set(picture);
+        m_remove.setVisible(!picture.empty());
+        choose.textNode().setText(picture.empty() ? "Choose Image…" : "Change…");
+    }
+
+    std::string m_account;
+    Preview m_preview { &trailing };
+    AKButton choose { "", &trailing }, m_remove { "Remove", &trailing };
+};
+
 void MailWindow::openSettings() noexcept
 {
     auto dialog { std::make_unique<MDialog>("Settings") };
@@ -1456,6 +1547,32 @@ void MailWindow::openSettings() noexcept
             App::EditSettings([&text](Settings &s){ s.signature = text; });
         return true;
     } };
+
+    /* Its picture, of each account */
+
+    if (!App::Data().accounts.empty())
+    {
+        auto &title { d->own(std::make_unique<AKText>("Signature Image", &d->content)) };
+        title.setFontSize(13.f);
+        auto &pictures { d->own(std::make_unique<AKFormSection>("", &d->content)) };
+
+        for (const Store::Account &a : App::Data().accounts)
+        {
+            auto &row { d->own(std::make_unique<SignatureRow>(a.id, &pictures.card)) };
+            row.onChoose = [this, d, &row]{
+                MFileChooser::Options options;
+                options.title = "Choose Signature Image";
+                options.acceptLabel = "Choose";
+                options.filters = { { "Images", {}, { "image/png", "image/jpeg", "image/gif", "image/webp" } } };
+                m_chooser.open(d, options, [d, row { CZWeak<SignatureRow>(&row) }](const std::vector<fs::path> &files, size_t){
+                    if (row && !files.empty() && !row->set(files.front()))
+                        d->tell("“" + files.front().filename().string() + "” can’t be used as a signature.", "Choose a PNG, JPEG, GIF or WebP image.");
+                });
+            };
+        }
+
+        pictures.updateSeparators();
+    }
 
     d->addButton("Internet Accounts…", MDialog::Role::Normal, [keep]{
         MApp::Get()->launch({ "cz-settings", "accounts" });

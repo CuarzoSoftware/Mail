@@ -22,8 +22,9 @@
  *     notices                     What the server didn't let be done, for Mail to tell
  *     changes/<id>                What the user did, to be done in the server (.eml: a message to send or save)
  *     requests/<kind>             What Mail asks for: a message, older ones, to sync now
+ *     signature                   The picture after the signature, if any (PNG, JPEG or GIF)
  *
- * Only the task writes all but the changes, the requests and the settings, which only Mail writes
+ * Only the task writes all but the changes, the requests, the signatures and the settings, which only Mail writes
  * (the task removes them once done). Mail shows the messages with the changes applied over them
  * (see Store), so they show at once, and the servers get them when there's a connection.
  */
@@ -157,6 +158,10 @@ public:
     std::vector<std::vector<std::string>> takeRequests() const noexcept;
     std::filesystem::path requestsDir() const noexcept { return m_dir / "requests"; }
 
+    /// The picture that goes after the signature of its messages (empty: none).
+    std::string signaturePicture() const noexcept;
+    bool setSignaturePicture(const std::string &data) const noexcept;
+
     /// Why it couldn't be updated (empty: it was).
     std::string problem() const noexcept;
     void setProblem(const std::string &text) const noexcept;
@@ -178,6 +183,9 @@ std::vector<std::string> SyncingAccounts() noexcept;
 /// A new Change::id: after the ones before.
 std::string NewChangeId() noexcept;
 
+/// How much the pictures added to a message are compressed when it's sent.
+enum class PictureQuality { Original, High, Medium, Low };
+
 struct Settings
 {
     bool loadRemote { false };          ///< Images of the web: they tell the sender it was read
@@ -188,6 +196,7 @@ struct Settings
     std::string account;                ///< New messages are from it (empty: the first one)
     bool formatBar { true };            ///< Shown while writing
     bool organize { true };             ///< By conversation
+    PictureQuality pictures { PictureQuality::Original };   ///< The last one chosen
     std::vector<std::string> collapsed; ///< Mailboxes and sections of the sidebar
 
     static Settings Load() noexcept;

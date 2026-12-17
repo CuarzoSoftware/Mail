@@ -9,6 +9,7 @@
 #include <CZ/Core/Events/CZKeyboardKeyEvent.h>
 #include <linux/input-event-codes.h>
 #include <algorithm>
+#include <cmath>
 
 using namespace CZ;
 
@@ -51,7 +52,17 @@ void LetterEditor::load(const Rich &rich, const std::vector<Attachment> &files) 
     setRichText(toKay(rich));
 }
 
-bool LetterEditor::insert(const Attachment &picture) noexcept
+std::shared_ptr<const AKTextPicture> LetterEditor::sized(const std::shared_ptr<const AKTextPicture> &picture, int width) noexcept
+{
+    if (width <= 0 || width == picture->image->width())
+        return picture;
+
+    auto copy { std::make_shared<AKTextPicture>(*picture) };
+    copy->size = SkSize::Make(float(width), float(picture->image->height()) * float(width) / float(picture->image->width()));
+    return copy;
+}
+
+bool LetterEditor::insert(const Attachment &picture, int width) noexcept
 {
     learn(picture);
     const auto it { m_pictures.find(picture.id) };
@@ -59,7 +70,7 @@ bool LetterEditor::insert(const Attachment &picture) noexcept
     if (it == m_pictures.end())
         return false;
 
-    insertPicture(it->second);
+    insertPicture(sized(it->second, width));
     return true;
 }
 
@@ -102,7 +113,7 @@ AKRichText LetterEditor::toKay(const Rich &rich) const noexcept
                 out.add(run.text, s);
             else if (const auto it { m_pictures.find(run.style.picture) }; it != m_pictures.end())
             {
-                s.picture = it->second;
+                s.picture = sized(it->second, run.style.width);
                 out.add(AKRichText::Object, s);
             }
         }
@@ -143,6 +154,9 @@ Rich LetterEditor::fromKay(const AKRichText &text) const noexcept
         {
             s = {};
             s.picture = run.style.picture->id;
+
+            if (const int width { int(std::lround(run.style.picture->size.width())) }; width != run.style.picture->image->width())
+                s.width = width;
 
             for (size_t i = 0; i + 3 <= part.size(); i += 3)
                 out.lines.back().add("", s);

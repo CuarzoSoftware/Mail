@@ -133,7 +133,7 @@ static std::string RunHtml(const Rich::Run &run) noexcept
     const Rich::Style &s { run.style };
 
     if (!s.picture.empty())
-        return "<img src=\"cid:" + EscapeHtml(s.picture) + "\" style=\"max-width:100%\">";
+        return "<img src=\"cid:" + EscapeHtml(s.picture) + (s.width > 0 ? "\" width=\"" + std::to_string(s.width) : "") + "\" style=\"max-width:100%\">";
 
     std::string css;
 
@@ -531,6 +531,10 @@ Rich Rich::FromHtml(std::string_view html) noexcept
             {
                 Style style;
                 style.picture = DecodeFile(std::string_view(src).substr(4));
+
+                // Not "50%"
+                if (const std::string width { Trim(Attribute(whole, "width")) }; !width.empty() && width.size() <= 4 && std::all_of(width.begin(), width.end(), [](char c){ return c >= '0' && c <= '9'; }))
+                    style.width = atoi(width.c_str());
 
                 if (space && !line.runs.empty())
                     put(" ", o.style);

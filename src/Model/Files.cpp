@@ -71,6 +71,22 @@ fs::path Files::AccountsDir() noexcept { return Dir() / "accounts"; }
 
 Files::Files(const std::string &account) noexcept : m_account(account), m_dir(AccountsDir() / EncodeFile(account)) {}
 
+std::string Files::signaturePicture() const noexcept
+{
+    return ReadFile(m_dir / "signature");
+}
+
+bool Files::setSignaturePicture(const std::string &data) const noexcept
+{
+    std::error_code ec;
+
+    if (!data.empty())
+        return WriteFile(m_dir / "signature", data);
+
+    fs::remove(m_dir / "signature", ec);
+    return !ec;
+}
+
 std::vector<Mailbox> Files::mailboxes() const noexcept
 {
     std::vector<Mailbox> out;
@@ -492,6 +508,7 @@ Settings Settings::Load() noexcept
         else if (key == "account")      s.account = value;
         else if (key == "format-bar")   s.formatBar = value == "true";
         else if (key == "organize")     s.organize = value == "true";
+        else if (key == "pictures")     s.pictures = PictureQuality(std::clamp(atoi(value.c_str()), 0, 3));
         else if (key == "collapsed")    s.collapsed.push_back(value);
     }
 
@@ -502,7 +519,7 @@ bool Settings::save() const noexcept
 {
     const auto text { [](bool b){ return b ? "true" : "false"; } };
     std::string out { std::string("# Cuarzo Mail\nload-remote=") + text(loadRemote) + "\nremote-asked=" + text(remoteAsked) + "\nundo-seconds=" + std::to_string(undoSeconds) + "\nnotify=" + text(notify) +
-                      "\nsignature=" + Escape(signature) + "\naccount=" + Escape(account) + "\nformat-bar=" + text(formatBar) + "\norganize=" + text(organize) + "\n" };
+                      "\nsignature=" + Escape(signature) + "\naccount=" + Escape(account) + "\nformat-bar=" + text(formatBar) + "\norganize=" + text(organize) + "\npictures=" + std::to_string(int(pictures)) + "\n" };
 
     for (const std::string &key : collapsed)
         out += "collapsed=" + Escape(key) + "\n";

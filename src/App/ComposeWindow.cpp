@@ -1,6 +1,8 @@
 #include <App/ComposeWindow.h>
 #include <App/App.h>
+#include <App/Loader.h>
 #include <App/Paint.h>
+#include <App/Pictures.h>
 #include <CZ/AK/AKApp.h>
 #include <CZ/AK/AKScene.h>
 #include <CZ/AK/AKTheme.h>
@@ -16,8 +18,11 @@
 #include <fcntl.h>
 #include <unistd.h>
 #include <algorithm>
+#include <cmath>
+#include <utility>
 
 #include <CZ/Core/CZKeymap.h>
+#include <CZ/Core/CZWeak.h>
 
 using namespace CZ;
 namespace fs = std::filesystem;
@@ -26,21 +31,49 @@ namespace ML
 {
 
 static constexpr uint64_t MaxFiles { 25 << 20 };    // What most servers take
+static constexpr uint64_t MaxPictures { 200 << 20 }; // The ones added, before they're compressed
 static constexpr size_t MaxQuoted { 400 };          // Lines
 
 /* -------------------------------------------- Draft -------------------------------------------- */
 
-static std::string WithSignature() noexcept
+/// A picture that can be compressed gets a number.
+static void Number(Attachment &a) noexcept
 {
-    const std::string signature { App::Data().settings.signature };
-    return signature.empty() ? "" : "\n\n" + signature;
+    static uint32_t last { 0 };
+
+    if (!Pictures::IsSignature(a.id) && Pictures::CanCompress(a))
+        a.added = ++last;
+}
+
+static void AddPicture(Rich &text, const Attachment &picture) noexcept
+{
+    Rich::Style style;
+    style.picture = picture.id;
+    style.width = Pictures::SignatureSize(picture.data).width();
+    text.lines.back().add("", style);
+}
+
+Rich Letter::signature() noexcept
+{
+    const std::string written { App::Data().settings.signature };
+    Attachment picture { Pictures::Signature(account) };
+    Rich out { Rich::FromText(written.empty() ? "" : "\n\n" + written) };
+
+    if (!picture.data.empty())
+    {
+        out.add(Rich::FromText(written.empty() ? "\n" : ""));
+        AddPicture(out, picture);
+        mail.attachments.push_back(std::move(picture));
+    }
+
+    return out;
 }
 
 Letter Letter::New(const std::string &account) noexcept
 {
     Letter d;
     d.account = App::Data().account(account) ? account : App::DefaultAccount();
-    d.text = Rich::FromText(WithSignature());
+    d.text = d.signature();
     return d;
 }
 
@@ -77,7 +110,12 @@ Letter Letter::FromLink(const std::string &link) noexcept
         {
             std::string body { value };
             std::erase(body, '\r');
-            d.text = Rich::FromText(body + WithSignature());
+
+            // Before the signature
+            Rich text { Rich::FromText(body) };
+            d.text.lines.erase(d.text.lines.begin());
+            text.add(std::move(d.text));
+            d.text = std::move(text);
         }
         else if (name == "in-reply-to" && !value.empty())
         {
@@ -149,12 +187,13 @@ Letter Letter::Answering(const Message &m, const Mail &mail, Answer answer, cons
         quoted.lines.emplace_back().add("[…]");
     }
 
-    d.text = Rich::FromText(WithSignature());
+    d.text = d.signature();
     std::string about;
 
     if (answer == Answer::Forward)
     {
-        about = "\n\nBegin forwarded message:\n\nFrom: " + mail.from.text() + "\nSubject: " + mail.subject + "\nDate: " + LongDate(mail.date) + "\nTo: " + List(mail.to);
+        d.below = "Begin forwarded message:";
+        about = "\n\n" + d.below + "\n\nFrom: " + mail.from.text() + "\nSubject: " + mail.subject + "\nDate: " + LongDate(mail.date) + "\nTo: " + List(mail.to);
 
         if (!mail.cc.empty())
             about += "\nCc: " + List(mail.cc);
@@ -163,7 +202,8 @@ Letter Letter::Answering(const Message &m, const Mail &mail, Answer answer, cons
     }
     else
     {
-        about = "\n\nOn " + LongDate(mail.date) + ", " + mail.from.text() + " wrote:\n";
+        d.below = "On " + LongDate(mail.date) + ", " + mail.from.text() + " wrote:";
+        about = "\n\n" + d.below + "\n";
 
         for (Rich::Line &line : quoted.lines)
             line.quote = uint8_t(std::min(line.quote + 1, 8));
@@ -202,9 +242,22 @@ Letter Letter::Saved(const Message &m, const Mail &mail) noexcept
     // Written in another app: it ends with a line break
     d.text = mail.rich ? Rich::FromHtml(mail.html) : Rich::FromText(std::string_view(mail.text).substr(0, mail.text.size() - mail.text.ends_with('\n')));
 
+    // Which ones were added isn't known: not the ones in what it answers to
+    std::vector<std::string> quoted;
+
+    for (const Rich::Line &line : d.text.lines)
+        for (const Rich::Run &run : line.runs)
+            if (line.quote > 0 && !run.style.picture.empty())
+                quoted.push_back(run.style.picture);
+
     for (Attachment &a : d.mail.attachments)
+    {
         if (!a.shown)
             a.id.clear();
+
+        if (std::find(quoted.begin(), quoted.end(), a.id) == quoted.end())
+            Number(a);
+    }
 
     return d;
 }
@@ -276,8 +329,18 @@ ComposeWindow::Field::Field(const std::string &text, AKNode *parent) noexcept : 
     line.layout().setHeight(1.f);
 }
 
-ComposeWindow::ComposeWindow(Letter draft) noexcept : m_draft(std::move(draft))
+ComposeWindow::ComposeWindow(Letter draft) noexcept : m_draft(std::move(draft)), m_quality(App::Data().settings.pictures)
 {
+    // The first one: others are in what it answers to or forwards
+    m_signs = m_draft.saved.box.empty();
+
+    for (const Rich::Line &line : m_draft.text.lines)
+        for (const Rich::Run &run : line.runs)
+            if (m_signature.empty() && line.quote == 0 && Pictures::IsSignature(run.style.picture) &&
+                (!m_signs || std::any_of(m_draft.mail.attachments.begin(), m_draft.mail.attachments.end(), [&run, this](const Attachment &a){
+                    return a.id == run.style.picture && a.data == Files(m_draft.account).signaturePicture(); })))
+                m_signature = run.style.picture;
+
     layout().setFlexDirection(YGFlexDirectionColumn);
     layout().setWidth(660.f);
     layout().setHeight(520.f);
@@ -321,6 +384,7 @@ ComposeWindow::ComposeWindow(Letter draft) noexcept : m_draft(std::move(draft))
                 later([this, f]{ suggest(*f); });
             m_send.setEnabled(!(m_to.input.text() + m_cc.input.text() + m_bcc.input.text()).empty());
         });
+        f->input.editor.addFocusArea(&m_suggestions); // Else a click in one closes them before it's chosen
         f->input.editor.onEditingFinished.subscribe(this, [this]{ later([this]{ hideSuggestions(); }); });
     }
 
@@ -379,6 +443,7 @@ ComposeWindow::ComposeWindow(Letter draft) noexcept : m_draft(std::move(draft))
 
             m_draft.account = m_accounts[i];
             m_draft.answers = {};
+            later([this]{ updateSignature(); });
         }
     });
     m_fromLine.setColor(AKTheme::Separator);
@@ -386,6 +451,32 @@ ComposeWindow::ComposeWindow(Letter draft) noexcept : m_draft(std::move(draft))
     m_fromLine.layout().setPosition(YGEdgeHorizontal, 0.f);
     m_fromLine.layout().setPosition(YGEdgeBottom, 0.f);
     m_fromLine.layout().setHeight(1.f);
+
+    /* The pictures, when there are */
+
+    m_picturesRow.layout().setHeight(34.f);
+    m_picturesRow.layout().setAlignItems(YGAlignCenter);
+    m_picturesRow.layout().setGap(YGGutterColumn, 8.f);
+    m_picturesRow.setVisible(false);
+    m_picturesTitle.setFontSize(13.f);
+    m_picturesTitle.setTextColor(AKTheme::SecondaryLabel);
+    m_picturesSize.setFontSize(13.f);
+    m_picturesSize.setTextColor(AKTheme::SecondaryLabel);
+    m_pictures.setSelectedIndex(size_t(m_quality));
+    m_pictures.onSelected.subscribe(this, [this](size_t i){
+        later([this, i]{
+            m_quality = PictureQuality(i);
+            m_compressed.clear();
+            m_pending.clear();
+            App::EditSettings([i](Settings &s){ s.pictures = PictureQuality(i); });
+            updatePictures();
+        });
+    });
+    m_picturesLine.setColor(AKTheme::Separator);
+    m_picturesLine.layout().setPositionType(YGPositionTypeAbsolute);
+    m_picturesLine.layout().setPosition(YGEdgeHorizontal, 0.f);
+    m_picturesLine.layout().setPosition(YGEdgeBottom, 0.f);
+    m_picturesLine.layout().setHeight(1.f);
 
     m_files.setVisible(false);
     m_files.layout().setFlexWrap(YGWrapWrap);
@@ -420,7 +511,7 @@ ComposeWindow::ComposeWindow(Letter draft) noexcept : m_draft(std::move(draft))
     m_text.onSelectionChanged.subscribe(this, [this]{ later([this]{ showCaret(); m_format.update(); }); });
     m_text.onTextChanged.subscribe(this, [this]{
         m_followCaret = true;
-        later([this]{ showCaret(); });
+        later([this]{ showCaret(); updatePictures(); }); // Some may have been deleted
     });
 
     // A picture makes it much longer: it can't be scrolled there until it's laid out
@@ -442,15 +533,32 @@ ComposeWindow::ComposeWindow(Letter draft) noexcept : m_draft(std::move(draft))
 
     /* Files dropped on it */
 
-    const auto over { [](MDNDOffer &offer){
+    const auto over { [this](MDNDOffer &offer, const SkPoint &pos){
         const bool files { offer.hasMimeType("text/uri-list") };
         offer.accept(files ? "text/uri-list" : "");
 
-        if (files)
-            offer.setActions(MDNDOffer::Copy, MDNDOffer::Copy);
+        if (!files)
+            return;
+
+        offer.setActions(MDNDOffer::Copy, MDNDOffer::Copy);
+        showDrop(pos);
     } };
-    onDNDEnter.subscribe(this, [over](MDNDOffer &offer, const SkPoint &){ over(offer); });
-    onDNDDrop.subscribe(this, [this](MDNDOffer &offer, const SkPoint &){ dropped(offer); });
+    onDNDEnter.subscribe(this, [over](MDNDOffer &offer, const SkPoint &pos){ over(offer, pos); });
+    onDNDMotion.subscribe(this, [over](MDNDOffer &offer, const SkPoint &pos){ over(offer, pos); });
+    onDNDLeave.subscribe(this, [this](MDNDOffer &){ hideDrop(); });
+    onDNDDrop.subscribe(this, [this](MDNDOffer &offer, const SkPoint &pos){ dropped(offer, pos); });
+
+    for (AKNode *n : { (AKNode*)&m_dropArea, (AKNode*)&m_dropCaret })
+    {
+        n->setPassive();
+        n->setVisible(false);
+        n->layout().setPositionType(YGPositionTypeAbsolute);
+    }
+
+    m_dropCaret.setColor(AKTheme::ControlAccent);
+    m_dropCaret.layout().setWidth(2.f);
+    m_dropArea.setStrokeWidth(3);
+    m_dropArea.setStrokeColor(AKTheme::ControlAccent);
 
     updateFiles();
     updateTitle();
@@ -510,6 +618,144 @@ void ComposeWindow::updateFiles() noexcept
     }
 
     m_files.setVisible(any);
+    updatePictures();
+}
+
+/* ------------------------------------------ Pictures ------------------------------------------ */
+
+size_t ComposeWindow::findPicture(const std::string &id) const noexcept
+{
+    const AKRichText text { m_text.richText() };
+    size_t at { 0 };
+
+    for (const AKRichText::Run &run : text.runs)
+    {
+        if (run.style.picture && run.style.picture->id == id)
+            return at;
+
+        at += run.length;
+    }
+
+    return std::string::npos;
+}
+
+void ComposeWindow::updateSignature() noexcept
+{
+    static constexpr size_t npos { std::string::npos };
+    Attachment picture { Pictures::Signature(m_draft.account) };
+    const size_t was { m_signature.empty() ? npos : findPicture(m_signature) };
+
+    // Deleted by the user, or a draft that may have had none on purpose
+    if (was == npos && (!m_signature.empty() || !m_signs))
+        return;
+
+    if (was == npos && picture.data.empty())
+        return;
+
+    const bool untouched { !edited() };
+    const size_t caret { m_text.caret() }, size { m_text.text().size() };
+    size_t at { was };
+
+    if (was != npos)
+    {
+        // With its line, if there isn't another one
+        const size_t length { std::string_view(AKRichText::Object).size() };
+        const bool line { picture.data.empty() && was > 0 && m_text.text()[was - 1] == '\n' };
+        at = was - line;
+        m_text.setSelection(at, was + length);
+    }
+    else
+    {
+        // After the signature (or what's written), before the message it answers to
+        const std::string &text { m_text.text() };
+        at = m_draft.below.empty() ? npos : text.find(m_draft.below);
+        at = at == npos ? text.size() : at;
+
+        for (int i = 0; i < 3 && at < text.size() && at > 0 && text[at - 1] == '\n'; i++)
+            at--;
+
+        m_text.setCaret(at);
+        m_text.insert(App::Data().settings.signature.empty() ? std::string("\n\n") : std::string("\n"));
+    }
+
+    if (picture.data.empty())
+        m_text.insert(std::string());
+    else
+        m_text.insert(picture, Pictures::SignatureSize(picture.data).width());
+
+    m_signature = picture.id;
+
+    if (!picture.data.empty())
+        m_draft.mail.attachments.push_back(std::move(picture));
+
+    // Where it was
+    m_text.setCaret(caret <= at ? caret : size_t(std::max<int64_t>(int64_t(at), int64_t(caret) + int64_t(m_text.text().size()) - int64_t(size))));
+
+    if (untouched)
+        m_savedState = state();
+}
+
+void ComposeWindow::updatePictures() noexcept
+{
+    const auto &files { m_draft.mail.attachments };
+
+    if (std::none_of(files.begin(), files.end(), [](const Attachment &a){ return a.added; }))
+        return m_picturesRow.setVisible(false);
+
+    // Called while typing: without copying the files
+    const std::vector<std::string> shown { m_text.written().pictures() };
+    bool any { false };
+    uint64_t total { 0 };
+
+    for (const Attachment &a : files)
+    {
+        if (a.shown && std::find(shown.begin(), shown.end(), a.id) == shown.end())
+            continue;
+
+        const auto it { m_compressed.find(a.added) };
+        total += a.added && it != m_compressed.end() && !it->second.empty() ? it->second.size() : a.data.size();
+
+        if (!a.added)
+            continue;
+
+        any = true;
+
+        if (m_quality == PictureQuality::Original || m_compressed.contains(a.added) || !m_pending.insert(a.added).second)
+            continue;
+
+        Loader::Run("picture " + std::to_string(a.added) + " " + std::to_string(int(m_quality)),
+            [data { std::make_shared<const std::string>(a.data) }, quality { m_quality }]{ return Pictures::Compress(*data, quality); },
+            [self { CZWeak<ComposeWindow>(this) }, number { a.added }, quality { m_quality }](const std::string &data){
+                // Another one was chosen meanwhile
+                if (!self || self->m_quality != quality)
+                    return;
+
+                self->m_pending.erase(number);
+                self->m_compressed[number] = data;
+                self->later([w = self.get()]{
+                    w->updatePictures();
+
+                    if (!w->compressing() && std::exchange(w->m_sendWhenReady, false))
+                        w->send();
+                });
+            });
+    }
+
+    m_picturesRow.setVisible(any);
+    m_picturesSize.setText(compressing() ? "Compressing…" : "Attachments: " + SizeText(total));
+}
+
+bool ComposeWindow::compressing() const noexcept
+{
+    const auto &files { m_draft.mail.attachments };
+    return std::any_of(files.begin(), files.end(), [this](const Attachment &a){ return a.added && m_pending.contains(a.added); });
+}
+
+void ComposeWindow::compress(Mail &mail) const noexcept
+{
+    for (Attachment &a : mail.attachments)
+        if (const auto it { m_compressed.find(a.added) }; a.added && it != m_compressed.end() && !it->second.empty())
+            Pictures::Replace(a, it->second);
 }
 
 void ComposeWindow::format(const std::string &what) noexcept
@@ -536,17 +782,18 @@ void ComposeWindow::attach(Attachment file) noexcept
             file.id.clear();
     }
 
+    Number(file);
     m_draft.mail.attachments.push_back(std::move(file));
 }
 
 void ComposeWindow::attach(const std::vector<fs::path> &paths) noexcept
 {
     std::string failed;
-    uint64_t total { 0 };
+    uint64_t total { 0 }, pictures { 0 }; // These are measured once compressed, when it's sent
     std::error_code ec;
 
     for (const Attachment &a : written().attachments)
-        total += a.data.size();
+        (a.added ? pictures : total) += a.data.size();
 
     for (const fs::path &path : paths)
     {
@@ -558,8 +805,11 @@ void ComposeWindow::attach(const std::vector<fs::path> &paths) noexcept
             continue;
         }
 
+        const std::string type { TypeOf(path.filename().string()) };
+        const bool picture { type.starts_with("image/") && type != "image/gif" && type != "image/svg+xml" };
+
         // Before reading it
-        if (total + size > MaxFiles)
+        if (picture ? pictures + size > MaxPictures : total + size > MaxFiles)
         {
             failed = "“" + path.filename().string() + "” is too large: messages can have up to " + SizeText(MaxFiles) + " of files.";
             continue;
@@ -567,7 +817,7 @@ void ComposeWindow::attach(const std::vector<fs::path> &paths) noexcept
 
         Attachment a;
         a.name = path.filename().string();
-        a.type = TypeOf(a.name);
+        a.type = type;
         a.data = ReadFile(path);
 
         if (a.data.size() != size)
@@ -576,7 +826,7 @@ void ComposeWindow::attach(const std::vector<fs::path> &paths) noexcept
             continue;
         }
 
-        total += size;
+        (picture ? pictures : total) += size;
         attach(std::move(a));
     }
 
@@ -598,12 +848,57 @@ void ComposeWindow::chooseFiles() noexcept
     });
 }
 
-void ComposeWindow::dropped(MDNDOffer &offer) noexcept
+size_t ComposeWindow::textAt(const SkPoint &pos) const noexcept
 {
+    if (!SkRect::Make(m_scroll.worldRect()).contains(pos.x(), pos.y()))
+        return std::string::npos;
+
+    const SkIRect text { m_text.worldRect() };
+    return m_text.positionAt(SkPoint::Make(pos.x() - float(text.x()), pos.y() - float(text.y())));
+}
+
+void ComposeWindow::showDrop(const SkPoint &pos) noexcept
+{
+    const SkIRect area { m_scroll.worldRect() }, text { m_text.worldRect() }, page { m_page.worldRect() };
+    m_dropArea.layout().setPosition(YGEdgeLeft, float(area.x() - worldRect().x()) + 4.f);
+    m_dropArea.layout().setPosition(YGEdgeTop, float(area.y() - worldRect().y()) + 4.f);
+    m_dropArea.layout().setWidth(float(area.width()) - 8.f);
+    m_dropArea.layout().setHeight(float(area.height()) - 8.f);
+    m_dropArea.setVisible(true);
+
+    // Where the pictures would go. Out of the text: where the caret is
+    const size_t at { textAt(pos) };
+    m_dropCaret.setVisible(at != std::string::npos);
+
+    if (at == std::string::npos)
+        return;
+
+    const SkRect caret { m_text.caretRect(at) };
+    m_dropCaret.layout().setPosition(YGEdgeLeft, float(text.x() - page.x()) + std::round(caret.left()));
+    m_dropCaret.layout().setPosition(YGEdgeTop, float(text.y() - page.y()) + std::round(caret.top()));
+    m_dropCaret.layout().setHeight(caret.height());
+}
+
+void ComposeWindow::hideDrop() noexcept
+{
+    m_dropArea.setVisible(false);
+    m_dropCaret.setVisible(false);
+}
+
+void ComposeWindow::dropped(MDNDOffer &offer, const SkPoint &pos) noexcept
+{
+    hideDrop();
+
     const int fd { offer.hasMimeType("text/uri-list") ? offer.receive("text/uri-list") : -1 };
 
     if (fd < 0)
         return;
+
+    if (const size_t at { textAt(pos) }; at != std::string::npos)
+    {
+        m_text.setKeyboardFocus(true);
+        m_text.setCaret(at);
+    }
 
     fcntl(fd, F_SETFL, O_NONBLOCK);
     m_dropText.clear();
@@ -617,11 +912,12 @@ void ComposeWindow::dropped(MDNDOffer &offer) noexcept
         if (n < 0 && errno == EAGAIN)
             return;
 
-        later([this]{
+        // It may be told several times that it ended, until it's closed: the files only the first one
+        later([this, text { std::exchange(m_dropText, {}) }]{
             m_drop.reset();
             std::vector<fs::path> paths;
 
-            for (const std::string &line : Split(m_dropText, '\n'))
+            for (const std::string &line : Split(text, '\n'))
                 if (const std::string path { MFileChooser::UriToPath(Trim(line)) }; !path.empty())
                     paths.emplace_back(path);
 
@@ -902,6 +1198,28 @@ bool ComposeWindow::edited() const noexcept
     return !m_closed && state() != m_savedState;
 }
 
+static constexpr const char *TooLarge { "This message is too large." };
+
+static std::string TooLargeDetails() noexcept
+{
+    return "Messages can have up to " + SizeText(MaxFiles) + " of files. Choose a lower image quality, or remove some.";
+}
+
+static bool Fits(const Mail &mail) noexcept
+{
+    uint64_t total { 0 };
+    bool added { false };
+
+    for (const Attachment &a : mail.attachments)
+    {
+        total += a.data.size();
+        added |= a.added > 0;
+    }
+
+    // The others were checked when they were attached, or came in what's forwarded
+    return !added || total <= MaxFiles;
+}
+
 bool ComposeWindow::save() noexcept
 {
     const Mailbox *drafts { App::Data().mailbox(m_draft.account, Role::Drafts) };
@@ -909,6 +1227,25 @@ bool ComposeWindow::save() noexcept
     if (!drafts)
     {
         tell("The draft couldn’t be saved.", "“" + App::AccountName(m_draft.account) + "” has no mailbox for them yet. Try again once it’s been updated.");
+        return false;
+    }
+
+    // As they are, to be able to choose again. If they don't fit, as small as they need to be
+    Mail mail { written() };
+
+    for (int q = std::max(int(m_quality), int(PictureQuality::High)); q <= int(PictureQuality::Low) && !Fits(mail); q++)
+    {
+        mail = written();
+
+        for (Attachment &a : mail.attachments)
+            if (a.added)
+                if (const std::string data { Pictures::Compress(a.data, PictureQuality(q)) }; !data.empty())
+                    Pictures::Replace(a, data);
+    }
+
+    if (!Fits(mail))
+    {
+        tell(TooLarge, TooLargeDetails());
         return false;
     }
 
@@ -925,7 +1262,8 @@ bool ComposeWindow::save() noexcept
     if (!m_draft.saved.box.empty())
         c.messages = { m_draft.saved };
 
-    const std::string id { App::Do(m_draft.account, std::move(c), written().build(true)) };
+    mail.id = m_draft.mail.id;
+    const std::string id { App::Do(m_draft.account, std::move(c), mail.build(true)) };
 
     if (id.empty())
         return false;
@@ -968,12 +1306,21 @@ void ComposeWindow::close() noexcept
 void ComposeWindow::send() noexcept
 {
     hideSuggestions();
+
+    // Once they are
+    if (compressing())
+    {
+        m_sendWhenReady = true;
+        return;
+    }
+
     checkThenSend(0);
 }
 
 void ComposeWindow::checkThenSend(int step) noexcept
 {
-    const Mail mail { written() };
+    Mail mail { written() };
+    compress(mail);
 
     if (mail.to.empty() && mail.cc.empty() && mail.bcc.empty())
         return tell("Who is it for?", "Write at least an address in To, Cc or Bcc.");
@@ -992,6 +1339,9 @@ void ComposeWindow::checkThenSend(int step) noexcept
             if (button == 1)
                 checkThenSend(1);
         });
+
+    if (!Fits(mail))
+        return tell(TooLarge, TooLargeDetails());
 
     if (!App::Data().account(m_draft.account))
         return tell("The message can’t be sent.", "Its account isn’t in System Settings anymore.");

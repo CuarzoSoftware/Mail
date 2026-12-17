@@ -17,8 +17,9 @@ gets new messages, tells about them and sends yours, even while it's closed.
   pictures in the text (attached, dropped or pasted). Sent as HTML and as plain text; only as the latter
   if it has no styles.
 - **Writing**: new messages, replies and forwards, with the addresses completed, several From
-  addresses, attachments (dropped too), a signature and drafts, kept in the server. Sending can be undone
+  addresses, attachments (dropped too), a signature (with an image for each account) and drafts, kept in the server. Sending can be undone
   for some seconds.
+- **Image quality**: the pictures added to a message can be sent smaller. The draft keeps them as they are.
 - **Organizing**: flags, unread, archive, junk, trash, and dragging messages to other mailboxes, also of
   other accounts. Mailboxes can be added, renamed and deleted. All but deleting for good can be undone (Ctrl + Z).
 - **Search** (Ctrl + F), and showing only the unread ones.

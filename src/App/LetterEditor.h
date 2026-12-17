@@ -23,8 +23,8 @@ public:
     void load(const Rich &rich, const std::vector<Attachment> &files) noexcept;
     Rich written() const noexcept { return fromKay(richText()); }
 
-    /// Shows a picture where the caret is. False if it isn't one that can be shown.
-    bool insert(const Attachment &picture) noexcept;
+    /// Shows a picture where the caret is, @p width px wide (0: as it is). False if it isn't one that can be shown.
+    bool insert(const Attachment &picture, int width = 0) noexcept;
     using AKCoreTextEditor::insert;
 
     /// As HTML and as plain text.
@@ -44,6 +44,7 @@ private:
     CZ::AKRichText toKay(const Rich &rich) const noexcept;
     Rich fromKay(const CZ::AKRichText &text) const noexcept;
     void learn(const Attachment &picture) noexcept;
+    static std::shared_ptr<const CZ::AKTextPicture> sized(const std::shared_ptr<const CZ::AKTextPicture> &picture, int width) noexcept;
 
     std::map<std::string, std::shared_ptr<const CZ::AKTextPicture>> m_pictures; // By Content-ID
 };

@@ -24,7 +24,7 @@ struct State
 {
     std::mutex mutex;
     std::condition_variable wake;
-    std::deque<std::string> queue;
+    std::deque<std::pair<std::string, std::function<std::string()>>> queue;
     std::vector<std::pair<std::string, std::string>> ready;
     std::atomic<bool> quit { false };
     std::vector<std::thread> threads;
@@ -43,7 +43,7 @@ static void Work(State &s) noexcept
 {
     while (true)
     {
-        std::string url;
+        std::pair<std::string, std::function<std::string()>> job;
 
         {
             std::unique_lock<std::mutex> lock { s.mutex };
@@ -52,21 +52,15 @@ static void Work(State &s) noexcept
             if (s.quit)
                 return;
 
-            url = s.queue.front();
+            job = std::move(s.queue.front());
             s.queue.pop_front();
         }
 
-        // Only a request: it isn't WebDAV's
-        SVDAV client { "", "" };
-        client.setCancelFlag(&s.quit);
-        auto answer { client.request("GET", url) };
-
-        if (answer.status != 200 || answer.body.size() > MaxSize)
-            answer.body.clear();
+        std::string result { job.second() };
 
         {
             const std::lock_guard<std::mutex> lock { s.mutex };
-            s.ready.emplace_back(url, std::move(answer.body));
+            s.ready.emplace_back(std::move(job.first), std::move(result));
         }
 
         const uint64_t one { 1 };
@@ -74,7 +68,7 @@ static void Work(State &s) noexcept
     }
 }
 
-void Get(const std::string &url, std::function<void(const std::string&)> done) noexcept
+void Run(const std::string &key, std::function<std::string()> work, std::function<void(const std::string&)> done) noexcept
 {
     if (!s_state)
     {
@@ -91,10 +85,10 @@ void Get(const std::string &url, std::function<void(const std::string&)> done) n
                 ready.swap(s.ready);
             }
 
-            for (auto &[url, data] : ready)
+            for (auto &[key, data] : ready)
             {
-                const auto waiting { std::move(s.waiting[url]) };
-                s.waiting.erase(url);
+                const auto waiting { std::move(s.waiting[key]) };
+                s.waiting.erase(key);
 
                 if (s.keptSize > MaxKept)
                 {
@@ -103,7 +97,7 @@ void Get(const std::string &url, std::function<void(const std::string&)> done) n
                 }
 
                 s.keptSize += data.size();
-                const std::string &kept { s.kept[url] = std::move(data) };
+                const std::string &kept { s.kept[key] = std::move(data) };
 
                 for (const auto &fn : waiting)
                     fn(kept);
@@ -116,10 +110,10 @@ void Get(const std::string &url, std::function<void(const std::string&)> done) n
 
     State &s { *s_state };
 
-    if (const auto it { s.kept.find(url) }; it != s.kept.end())
+    if (const auto it { s.kept.find(key) }; it != s.kept.end())
         return done(it->second);
 
-    auto &waiting { s.waiting[url] };
+    auto &waiting { s.waiting[key] };
     waiting.push_back(std::move(done));
 
     if (waiting.size() > 1)
@@ -127,10 +121,25 @@ void Get(const std::string &url, std::function<void(const std::string&)> done) n
 
     {
         const std::lock_guard<std::mutex> lock { s.mutex };
-        s.queue.push_back(url);
+        s.queue.emplace_back(key, std::move(work));
     }
 
     s.wake.notify_one();
+}
+
+void Get(const std::string &url, std::function<void(const std::string&)> done) noexcept
+{
+    Run(url, [url]{
+        // Only a request: it isn't WebDAV's
+        SVDAV client { "", "" };
+        client.setCancelFlag(&s_state->quit);
+        auto answer { client.request("GET", url) };
+
+        if (answer.status != 200 || answer.body.size() > MaxSize)
+            answer.body.clear();
+
+        return std::move(answer.body);
+    }, std::move(done));
 }
 
 void Stop() noexcept
