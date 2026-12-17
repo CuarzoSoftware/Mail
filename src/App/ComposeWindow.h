@@ -58,6 +58,7 @@ public:
 
     /// Closes it, asking whether to keep what's written (@p then: once it's decided, unless it was to stay).
     void finish(std::function<void()> then = {}) noexcept;
+    bool closed() const noexcept { return m_closed; }
     void send() noexcept;
     bool save() noexcept;
     bool edited() const noexcept;

@@ -539,6 +539,9 @@ void InitMenuBar() noexcept
 {
     auto app { MApp::Get() };
     MDialog::SetDefaultIcon("mail", AKTheme::SystemBlue);
+
+    // Quit (the bar, Ctrl+Q): the messages being written are kept or not, as the user says
+    app->setQuitHandler([]{ Window().finishComposers([]{ MApp::Get()->exit(); }); });
     app->setAbout(MAboutWindow::Info {
             .name = "Mail",
             .version = APP_VERSION,

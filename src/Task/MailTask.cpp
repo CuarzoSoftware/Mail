@@ -10,6 +10,7 @@
  */
 
 #include <Task/Worker.h>
+#include <CZ/Core/CZBus.h>
 #include <CZ/Core/CZEventSource.h>
 #include <CZ/Core/CZTimer.h>
 #include <CZ/Core/Utils/CZProcess.h>
@@ -20,6 +21,7 @@
 #include <sys/epoll.h>
 #include <sys/eventfd.h>
 #include <unistd.h>
+#include <systemd/sd-bus.h>
 
 using namespace CZ;
 using namespace ML;
@@ -48,7 +50,8 @@ public:
         });
 
         m_notifications->onActionInvoked.subscribe(this, [this](UInt32 id, const std::string &action){ actionInvoked(id, action); });
-        m_notifications->onClosed.subscribe(this, [this](UInt32 id, SVNotification::CloseReason){ m_shown.erase(id); });
+        m_notifications->onClosed.subscribe(this, [this](UInt32 id, SVNotification::CloseReason){ m_shown.erase(id); m_tokens.erase(id); });
+        m_notifications->onActivationToken.subscribe(this, [this](UInt32 id, const std::string &token){ m_tokens[id] = token; });
         m_accounts->onChanged.subscribe(this, [this]{ update(); });
 
         m_update.setCallback([this](CZTimer*){ update(); }); // Again, if a password couldn't be read
@@ -162,6 +165,38 @@ private:
         });
     }
 
+    // Like macOS Mail's swoosh, once the server took the message (Mail may be closed by then).
+    // Played by Crystals (org.cuarzo.Crystals PlayInterfaceSound), unless interface sounds are off
+    void PlaySentSound() noexcept
+    {
+        if (!m_bus)
+            m_bus = CZBus::GetOrMakeUser();
+
+        if (!m_bus)
+            return;
+
+        sd_bus_message *call {};
+        int r { sd_bus_message_new_method_call(m_bus->bus(), &call, "org.cuarzo.Crystals", "/org/cuarzo/Crystals",
+                                               "org.cuarzo.Crystals", "PlayInterfaceSound") };
+
+        if (r >= 0)
+            r = sd_bus_message_set_auto_start(call, false); // Not without Crystals
+
+        if (r >= 0)
+            r = sd_bus_message_append(call, "s", "mail-sent");
+
+        if (r >= 0)
+            r = sd_bus_call_async(m_bus->bus(), nullptr, call, nullptr, nullptr, 0);
+
+        if (call)
+            sd_bus_message_unref(call);
+
+        if (r >= 0)
+            sd_bus_flush(m_bus->bus());
+    }
+
+    std::shared_ptr<CZBus> m_bus; // Kept: the connection closes with its last reference
+
     void handle(const Worker::Event &e) noexcept
     {
         const SVAccount *account { m_accounts->find(e.account) };
@@ -169,6 +204,8 @@ private:
 
         if (e.kind == Worker::Event::Log)
             m_task.log()(CZInfo, "{}: {}", name, e.text);
+        else if (e.kind == Worker::Event::Sent)
+            PlaySentSound();
         else if (e.kind == Worker::Event::NotSent)
         {
             SVNotification n;
@@ -226,12 +263,21 @@ private:
         const std::string key { it->second };
         m_shown.erase(it);
 
+        // From Gazette with the click: Mail's window comes forward (also when it was running)
+        std::vector<std::string> env;
+
+        if (const auto token { m_tokens.find(id) }; token != m_tokens.end())
+        {
+            env.emplace_back("XDG_ACTIVATION_TOKEN=" + token->second);
+            m_tokens.erase(token);
+        }
+
         if (action == "default")
         {
             if (key.empty())
-                CZProcess::SpawnDetached({ "cz-mail" });
+                CZProcess::SpawnDetached({ "cz-mail" }, std::move(env));
             else
-                CZProcess::SpawnDetached({ "cz-mail", "--show", key });
+                CZProcess::SpawnDetached({ "cz-mail", "--show", key }, std::move(env));
             return;
         }
 
@@ -273,6 +319,7 @@ private:
     CZTimer m_update;
     std::shared_ptr<SVNotificationsClient> m_notifications { SVNotificationsClient::GetOrMake() };
     std::map<UInt32, std::string> m_shown;      // Message::key() ("outbox", or empty), by notification
+    std::map<UInt32, std::string> m_tokens;     // Activation tokens for their next action (Gazette)
     std::shared_ptr<SVAccounts> m_accounts { SVAccounts::GetOrMake() };
     std::map<std::string, Entry> m_workers;     // By account
 };

@@ -35,13 +35,14 @@ model_dep = declare_dependency(
 # Receives and sends mail, even while the app isn't running: loaded by cz-taskd from its tasks directory
 tasks_dir = cz_taskd_dep.get_variable(pkgconfig : 'tasksdir', internal : 'tasksdir')
 cpp = meson.get_compiler('cpp')
+systemd_dep = dependency(['libsystemd', 'libelogind', 'basu']) # The task asks Crystals for the sent sound
 
 shared_module(
     'cz-mail-task',
     sources : ['src/Task/MailTask.cpp', 'src/Task/Worker.cpp'],
     include_directories : ['./src'],
     cpp_args : cpp.get_supported_arguments('-fno-gnu-unique'), # So cz-taskd can unload it (and load it again updated)
-    dependencies : [model_dep, cz_core_dep, cz_taskd_dep, cz_services_dep],
+    dependencies : [model_dep, cz_core_dep, cz_taskd_dep, cz_services_dep, systemd_dep],
     name_prefix : '',
     install : true,
     install_dir : tasks_dir)
@@ -54,7 +55,6 @@ if get_option('app')
     cz_kay_dep    = dependency('cz-kay', fallback : ['cz-kay', 'cz_kay_dep'])
     cz_marco_dep  = dependency('cz-marco', fallback : ['cz-marco', 'cz_marco_dep'])
     cz_heaven_dep = dependency('cz-heaven-client', fallback : ['cz-heaven', 'cz_heaven_client_dep'])
-    systemd_dep   = dependency(['libsystemd', 'libelogind', 'basu'])
 
     # Messages in HTML (see third_party/README.md)
     litehtml = static_library(

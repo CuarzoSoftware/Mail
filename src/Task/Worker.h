@@ -28,10 +28,10 @@ public:
     /// What the task has to know. Called from the thread.
     struct Event
     {
-        enum Kind { NewMail, NotSent, Problem, Log } kind;
+        enum Kind { NewMail, Sent, NotSent, Problem, Log } kind;
         std::string account;
         std::vector<Message> messages;  // NewMail
-        std::string title, text;        // NotSent: the subject and why
+        std::string title, text;        // Sent, NotSent: the subject (and why not)
     };
     using OnEvent = std::function<void(Event event)>;
 

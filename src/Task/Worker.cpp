@@ -474,6 +474,7 @@ void Worker::sendMessages() noexcept
         }
 
         log("Sent “" + mail.subject + "”");
+        m_onEvent({ Event::Sent, m_account.id, {}, mail.subject, {} });
 
         // Now it only has to be saved in Sent (Gmail does it), so it's never sent twice
         if (c.answers.uid && c.answerFlag)

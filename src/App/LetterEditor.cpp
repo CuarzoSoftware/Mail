@@ -25,6 +25,7 @@ LetterEditor::LetterEditor(AKNode *parent) noexcept : AKCoreTextEditor("", paren
     setMultiline(true);
     setRich(true);
     setTextColor(AKTheme::Label);
+    setContextMenuEnabled(false); // The compose window's own (with the styles)
 }
 
 void LetterEditor::learn(const Attachment &a) noexcept

@@ -1,5 +1,6 @@
 #include <App/MailWindow.h>
 #include <App/App.h>
+#include <CZ/Core/CZTime.h>
 #include <App/Paint.h>
 #include <App/Pictures.h>
 #include <CZ/Marco/MApp.h>
@@ -78,7 +79,15 @@ MailWindow::MailWindow() noexcept
 
     buildLayout();
 
-    App::OnChanged().subscribe(this, [this]{ reload(); });
+    App::OnChanged().subscribe(this, [this]{
+        reload();
+
+        // A message asked for before it was read (a notification clicked right away): a few seconds
+        if (!m_revealing.empty() && UInt32(CZTime::Ms() - m_revealingMs) < 10000)
+            reveal(std::string(m_revealing));
+        else
+            m_revealing.clear();
+    });
     App::OnSyncingChanged().subscribe(this, [this]{
         for (auto &[account, section] : m_accounts)
             section->setBusy(App::Syncing(account));
@@ -405,6 +414,18 @@ void MailWindow::present(const std::string &activationToken) noexcept
         setMapped(true);
 
     activate(activationToken);
+}
+
+void MailWindow::finishComposers(std::function<void()> then) noexcept
+{
+    // One at a time: Cancel in one stops it
+    for (auto &composer : m_composers)
+        if (!composer->closed())
+            return composer->finish([this, then]{
+                CZTimer::OneShot(0, [this, then](CZTimer*){ finishComposers(then); });
+            });
+
+    then();
 }
 
 bool MailWindow::hasWindows() const noexcept
@@ -850,9 +871,15 @@ void MailWindow::reveal(const std::string &key) noexcept
         return go({ Role::Outbox, {}, {} });
 
     const Message *m { App::Data().message(key) };
+    m_revealing.clear();
 
     if (!m)
+    {
+        // Not read yet: when it is (see App::OnChanged())
+        m_revealing = key;
+        m_revealingMs = CZTime::Ms();
         return;
+    }
 
     const Mailbox *box { App::Data().mailbox(m->account, m->box) };
     const std::string now { m->key() };

@@ -17,6 +17,7 @@
 #include <CZ/AK/Nodes/AKWindowButtonGroup.h>
 #include <CZ/Marco/MFileChooser.h>
 #include <CZ/Marco/Nodes/MSidebar.h>
+#include <functional>
 #include <map>
 #include <set>
 
@@ -41,6 +42,7 @@ public:
     void reveal(const std::string &key) noexcept;           ///< Shows a message ("outbox": what waits to be sent)
     void compose(const std::string &link) noexcept;         ///< A mailto: link, or a new message
     bool hasWindows() const noexcept;                       ///< Others than this one
+    void finishComposers(std::function<void()> then) noexcept; ///< Asks to keep each unsent message (Quit), then @p then
 
     /// Runs a command by its id (menus, shortcuts; tests: MAIL_COMMANDS).
     void command(const std::string &id) noexcept;
@@ -107,6 +109,8 @@ private:
 
     Place m_place;
     std::string m_sidebarWas;           // What it was made from
+    std::string m_revealing;            // reveal() of a message not read yet (e.g. just arrived): shown when it is
+    CZ::UInt32 m_revealingMs { 0 };
     bool m_sidebarShown { true }, m_reloading { false };
     bool m_onlyUnread { false };
     std::set<std::string> m_kept;       // Read since only the unread ones are shown
