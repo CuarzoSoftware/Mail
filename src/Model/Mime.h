@@ -79,6 +79,18 @@ std::string Prefixed(const std::string &prefix, const std::string &subject) noex
 /// @p subject without "Re:", "Fwd:"...
 std::string BareSubject(const std::string &subject) noexcept;
 
+/**
+ * A message forwarded as it came, after what's written: @p written (a whole document, as
+ * Rich::html() makes it) followed by @p forwarded's body. The forwarded message's styles go to the
+ * head (some apps drop them anywhere else), its body's attributes to the block it's put in, which
+ * is marked (see SplitForwarded()).
+ */
+std::string WithForwarded(const std::string &written, const std::string &forwarded) noexcept;
+
+/// The inverse of WithForwarded(): false if @p html forwards nothing like that. @p forwarded is a
+/// whole document (with the styles of the head).
+bool SplitForwarded(const std::string &html, std::string &written, std::string &forwarded) noexcept;
+
 }
 
 #endif // ML_MIME_H

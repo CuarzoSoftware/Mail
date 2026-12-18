@@ -360,6 +360,31 @@ static void Storing() noexcept
     std::filesystem::remove_all(dir, ec);
 }
 
+static void Forwarding() noexcept
+{
+    const std::string written { "<html><head><meta charset=\"utf-8\"></head><body>\n<div>Look</div>\n</body></html>\n" };
+    const std::string original { "<!DOCTYPE html><html><head><style>td { color: red }</style></head><body style=\"margin:0\" bgcolor=\"#eee\"><table><tr><td>Hi</td></tr></table></body></html>" };
+    const std::string sent { WithForwarded(written, original) };
+
+    // The styles in the head, the body as it was, after what's written
+    OK(sent.find("<style>td { color: red }</style>") < sent.find("</head>"));
+    OK(sent.find("<div>Look</div>") < sent.find("<div data-cz-forwarded style=\"margin:0\" bgcolor=\"#eee\">"));
+    OK(sent.find("<table><tr><td>Hi</td></tr></table>") != std::string::npos);
+    SAME(sent.find("<body", sent.find("<body") + 1), std::string::npos);
+
+    // A draft: split again
+    std::string text, html;
+    OK(SplitForwarded(sent, text, html));
+    OK(text.find("<div>Look</div>") != std::string::npos);
+    SAME(text.find("Hi"), std::string::npos);
+    OK(html.find("<style>td { color: red }</style>") != std::string::npos);
+    OK(html.find("<td>Hi</td>") != std::string::npos);
+    OK(!SplitForwarded(written, text, html));
+
+    // Without a body
+    OK(WithForwarded(written, "<p>Only</p>").find("<p>Only</p>\n</div>") != std::string::npos);
+}
+
 int main()
 {
     Headers();
@@ -369,6 +394,7 @@ int main()
     Parse();
     Html();
     Storing();
+    Forwarding();
     printf(s_failed ? "%d failed\n" : "All right\n", s_failed);
     return s_failed ? 1 : 0;
 }

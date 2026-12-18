@@ -8,8 +8,10 @@
 #include <CZ/Core/CZTimer.h>
 #include <CZ/Core/Utils/CZProcess.h>
 #include <CZ/Marco/MApp.h>
+#include <CZ/Marco/Roles/MHelpTag.h>
 #include <CZ/Heaven/Client/HNClient.h>
 #include <algorithm>
+#include <array>
 #include <cstdio>
 #include <deque>
 #include <map>
@@ -582,6 +584,26 @@ void Handle(const MAppRequest &request) noexcept
 
     for (const std::string &file : request.files)
         StartsWithNoCase(file, "mailto:") ? Window().compose(file) : Window().openFile(file);
+}
+
+void SetHelpTag(AKNode *button, std::string_view command) noexcept
+{
+    // As Mail's menus name them (see MailWindow's commands)
+    static constexpr std::array<std::array<const char*, 3>, 26> Tags {{
+        { "get-mail", "Get All New Mail", "⌃⇧N" }, { "new-message", "New Message", "⌃N" }, { "archive", "Archive", "⌃⌥A" },
+        { "trash", "Delete", "⌫" }, { "junk", "Move to Junk", "⌃⇧J" }, { "reply", "Reply", "⌃R" }, { "reply-all", "Reply All", "⌃⇧R" },
+        { "forward", "Forward", "⌃⇧F" }, { "flag", "Flag", "⌃⇧L" }, { "move", "Move to", "" }, { "only-unread", "Only Unread Messages", "⌃L" },
+        { "send", "Send", "⌃⇧D" }, { "attach", "Attach Files…", "⌃⇧A" }, { "format-bar", "Format Bar", "" }, { "bcc", "Add Bcc", "" },
+        { "bold", "Bold", "⌃B" }, { "italic", "Italic", "⌃I" }, { "underline", "Underline", "⌃U" }, { "strike", "Strikethrough", "" },
+        { "bullets", "Bulleted List", "" }, { "numbers", "Numbered List", "" }, { "indent", "Increase Indentation", "⌃]" },
+        { "outdent", "Decrease Indentation", "⌃[" }, { "left", "Align Left", "" }, { "center", "Center", "" }, { "right", "Align Right", "" } }};
+
+    for (const auto &[id, name, shortcut] : Tags)
+        if (command == id)
+            return MHelpTag::Set(button, name, shortcut);
+
+    // Not a command: its name as given
+    MHelpTag::Set(button, std::string(command));
 }
 
 }

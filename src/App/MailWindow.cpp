@@ -195,6 +195,7 @@ void MailWindow::buildLayout() noexcept
     m_status.setTextColor(AKTheme::SecondaryLabel);
     m_status.setTruncates(true);
     m_filter.onClick.subscribe(this, [this](const CZPointerButtonEvent &){ command("only-unread"); });
+    App::SetHelpTag(&m_filter, "only-unread");
 
     m_listBox.layout().setFlex(1.f);
     m_list.layout().setFlex(1.f);
@@ -252,6 +253,7 @@ void MailWindow::buildLayout() noexcept
         }
 
         auto &tool { m_tools[id] = std::make_unique<AKToolbarButton>(icon, &m_toolbar) };
+        App::SetHelpTag(tool.get(), id);
         tool->onClick.subscribe(this, [this, id = std::string(id)](const CZPointerButtonEvent &e){
             if (id == "move")
                 showMenu(e, [this](MMenu &menu){

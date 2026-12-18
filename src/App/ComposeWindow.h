@@ -35,6 +35,10 @@ struct Letter
     uint32_t answerFlag { 0 };  ///< ...gets this flag once sent
     Ref saved;                  ///< It's in Drafts already: replaced
 
+    /// A message with HTML forwarded: shown below what's written as it is (not editable), and
+    /// sent as it is, so it looks the same to whoever gets it (see WithForwarded()).
+    std::shared_ptr<const Mail> forwarded;
+
     static Letter New(const std::string &account) noexcept;
     static Letter FromLink(const std::string &mailto) noexcept;
 
@@ -91,6 +95,7 @@ private:
     void updateTitle() noexcept;
     void updateFiles() noexcept;
     void updateWidth() noexcept;
+    void updateForwarded() noexcept;
     void showCaret() noexcept;
     void suggest(Field &field) noexcept;
     void choose(size_t index) noexcept;
@@ -156,6 +161,7 @@ private:
     CZ::AKScroll m_scroll { &m_main };
     CZ::AKContainer m_page { YGFlexDirectionColumn, false, &m_scroll };
     LetterEditor m_text { &m_page };
+    std::unique_ptr<BodyView> m_forwarded;          // See Letter::forwarded
     CZ::AKSolidColor m_dropCaret { 0, &m_page };
     CZ::AKRoundSolidColor m_dropArea { 0, CZ::CZBorderRadius::Make(8), this };
 

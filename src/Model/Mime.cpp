@@ -947,4 +947,78 @@ std::string Prefixed(const std::string &prefix, const std::string &subject) noex
     return StartsWithNoCase(subject, Trim(prefix)) ? subject : prefix + subject;
 }
 
+// Where a forwarded message's body starts (see WithForwarded())
+static constexpr std::string_view ForwardedMark { "<div data-cz-forwarded" };
+
+std::string WithForwarded(const std::string &written, const std::string &forwarded) noexcept
+{
+    const std::string lower { Lower(forwarded) };
+    const size_t body { lower.find("<body") };
+    std::string styles, attributes, inner;
+
+    // The styles before the body (those in it stay where they are)
+    for (size_t at { lower.find("<style") }; at != std::string::npos && (body == std::string::npos || at < body); )
+    {
+        const size_t end { lower.find("</style>", at) };
+
+        if (end == std::string::npos)
+            break;
+
+        styles += forwarded.substr(at, end + 8 - at) + "\n";
+        at = lower.find("<style", end);
+    }
+
+    if (const size_t open { body == std::string::npos ? std::string::npos : lower.find('>', body) }; open != std::string::npos)
+    {
+        attributes = forwarded.substr(body + 5, open - body - 5);
+
+        if (attributes.ends_with('/'))
+            attributes.pop_back();
+
+        const size_t close { lower.rfind("</body") };
+        inner = forwarded.substr(open + 1, (close == std::string::npos || close < open ? forwarded.size() : close) - open - 1);
+    }
+    else
+    {
+        // No body: without what's around it
+        const size_t head { lower.find("</head>") };
+        inner = head == std::string::npos ? forwarded : forwarded.substr(head + 7);
+
+        for (const std::string_view tag : { "</html>", "<html>" })
+            if (const size_t at { Lower(inner).find(tag) }; at != std::string::npos)
+                inner.erase(at, tag.size());
+    }
+
+    std::string out { written };
+    const std::string writtenLower { Lower(out) };
+
+    if (const size_t end { writtenLower.rfind("</body") }; end != std::string::npos)
+        out.erase(end);
+
+    out += std::string(ForwardedMark) + attributes + ">\n" + inner + "\n</div>\n</body></html>\n";
+
+    if (const size_t head { Lower(out).find("</head>") }; head != std::string::npos)
+        out.insert(head, styles);
+    else
+        out.insert(0, "<html><head>" + styles + "</head>");
+
+    return out;
+}
+
+bool SplitForwarded(const std::string &html, std::string &written, std::string &forwarded) noexcept
+{
+    const size_t at { html.find(ForwardedMark) };
+
+    if (at == std::string::npos)
+        return false;
+
+    const std::string lower { Lower(html) };
+    const size_t headOpen { lower.find("<head") }, headClose { lower.find("</head>") };
+    const std::string head { headOpen != std::string::npos && headClose != std::string::npos && headClose < at ? html.substr(headOpen, headClose + 7 - headOpen) : "" };
+    const size_t end { lower.rfind("</body") };
+    written = html.substr(0, at) + "</body></html>\n";
+    forwarded = "<html>" + head + "<body>" + html.substr(at, end == std::string::npos || end < at ? std::string::npos : end - at) + "</body></html>\n";
+    return true;
+}
+
 }

@@ -1,4 +1,7 @@
+#include <App/App.h>
 #include <App/FormatBar.h>
+#include <CZ/Marco/Roles/MColorPanel.h>
+#include <CZ/AK/Nodes/AKButton.h>
 #include <Model/Text.h>
 #include <CZ/AK/AKApp.h>
 #include <CZ/AK/AKTheme.h>
@@ -135,12 +138,14 @@ FormatBar::FormatBar(LetterEditor &editor, AKNode *parent) noexcept : AKContaine
                                         { &m_right, "right" }, { &m_bullets, "bullets" }, { &m_numbers, "numbers" }, { &m_less, "outdent" }, { &m_more, "indent" } })
     {
         button->layout().setFlexShrink(0.f);
+        App::SetHelpTag(button, what);
         button->onClick.subscribe(this, [this, what = std::string(what)](const CZPointerButtonEvent &){ Format(m_editor, what); });
     }
 
     keepFocus(m_font.menu);
     keepFocus(m_size.menu);
     m_color.layout().setFlexShrink(0.f);
+    App::SetHelpTag(&m_color, "Text Color");
     m_color.onClick.subscribe(this, [this](const CZPointerButtonEvent &e){ showColors(e); });
 }
 
@@ -246,6 +251,20 @@ void FormatBar::showColors(const CZPointerButtonEvent &e) noexcept
         };
         m_popoverNodes.emplace_back(std::move(swatch));
     }
+
+    // Any other one: the Colors window, for the text (until it's shown for something else)
+    auto &more { *m_popoverNodes.emplace_back(std::make_unique<AKButton>("Show Colors…", &content)) };
+    static_cast<AKButton&>(more).onClick.subscribe(this, [this](const CZPointerButtonEvent &){
+        if (m_popover)
+            m_popover->setMapped(false);
+
+        const SkColor current { m_editor.currentStyle().color };
+        MColorPanel::Get().show(this, SkColor4f::FromColor(current == SK_ColorTRANSPARENT ? SK_ColorBLACK : current), [this](const SkColor4f &color){
+            const SkColor c { color.toSkColor() };
+            m_editor.applyStyle([c](AKCharStyle &s){ s.color = c; });
+            update();
+        }, false, MColorPanel::WindowOf(*this));
+    });
 
     m_popover->popup(m_color, &e);
 }

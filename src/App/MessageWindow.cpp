@@ -44,6 +44,7 @@ MessageWindow::MessageWindow(const std::string &key, std::shared_ptr<const Mail>
         for (const auto &[icon, command] : { std::pair { "archive", "archive" }, { "delete", "trash" }, { "reply", "reply" }, { "reply_all", "reply-all" }, { "forward", "forward" } })
         {
             auto &b { m_tools.emplace_back(std::make_unique<AKToolbarButton>(icon, &m_bar)) };
+            App::SetHelpTag(b.get(), command);
             b->onClick.subscribe(this, [this, command = std::string(command)](const CZPointerButtonEvent &){
                 if (onCommand)
                     onCommand(command);

@@ -26,6 +26,10 @@ namespace App
 
     void Load() noexcept;
 
+    /// Gives @p button the help tag of @p command (its name and keyboard shortcut, see MHelpTag):
+    /// shown once the pointer rests on it.
+    void SetHelpTag(CZ::AKNode *button, std::string_view command) noexcept;
+
     /// Frees the windows and what follows the files, before the app (MApp) is.
     void Unload() noexcept;
 

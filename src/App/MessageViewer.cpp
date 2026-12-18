@@ -150,6 +150,7 @@ void FileChip::setPicture(const std::string &data) noexcept
 void FileChip::setRemovable(std::function<void()> remove) noexcept
 {
     m_remove = std::make_unique<AKIconButton>("close", 18, this);
+    App::SetHelpTag(m_remove.get(), "Remove");
     m_remove->onClick.subscribe(this, [remove](const CZPointerButtonEvent &){ remove(); });
 }
 
@@ -219,6 +220,7 @@ MessageCard::MessageCard(ViewerActions &actions, AKNode *parent) noexcept : AKRo
     for (const auto &[icon, command] : { std::pair { "delete", "trash" }, { "reply", "reply" }, { "reply_all", "reply-all" }, { "forward", "forward" } })
     {
         auto &b { m_actionButtons.emplace_back(std::make_unique<AKIconButton>(icon, 20, &m_buttons)) };
+        App::SetHelpTag(b.get(), command);
         b->onClick.subscribe(this, [this, command = std::string(command)](const CZPointerButtonEvent &){
             if (m_actions.command)
                 m_actions.command(command, m_key);

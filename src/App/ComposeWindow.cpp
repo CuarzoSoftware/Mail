@@ -176,9 +176,13 @@ Letter Letter::Answering(const Message &m, const Mail &mail, Answer answer, cons
         }
     }
 
-    // With its styles, as far as they can be edited
+    // With its styles, as far as they can be edited. Forwarded with HTML: as it is, below
     const bool rich { selected.empty() && mail.rich };
-    Rich quoted { rich ? Rich::FromHtml(mail.html) : Rich::FromText(Trim(selected.empty() ? mail.text : selected)) };
+
+    if (answer == Answer::Forward && rich)
+        d.forwarded = std::make_shared<const Mail>(mail);
+
+    Rich quoted { d.forwarded ? Rich() : rich ? Rich::FromHtml(mail.html) : Rich::FromText(Trim(selected.empty() ? mail.text : selected)) };
 
     // Too long to be written over: only its start
     if (quoted.lines.size() > MaxQuoted)
@@ -217,7 +221,8 @@ Letter Letter::Answering(const Message &m, const Mail &mail, Answer answer, cons
 
     for (const Attachment &a : mail.attachments)
     {
-        const bool shown { a.shown && std::find(pictures.begin(), pictures.end(), a.id) != pictures.end() };
+        const bool shown { a.shown && (std::find(pictures.begin(), pictures.end(), a.id) != pictures.end() ||
+                                       (d.forwarded && d.forwarded->html.find("cid:" + a.id) != std::string::npos)) };
 
         if (!shown && answer != Answer::Forward)
             continue;
@@ -241,6 +246,15 @@ Letter Letter::Saved(const Message &m, const Mail &mail) noexcept
 
     // Written in another app: it ends with a line break
     d.text = mail.rich ? Rich::FromHtml(mail.html) : Rich::FromText(std::string_view(mail.text).substr(0, mail.text.size() - mail.text.ends_with('\n')));
+
+    // What it forwards (see Letter::forwarded): split again
+    if (std::string written, html; mail.rich && SplitForwarded(mail.html, written, html))
+    {
+        d.text = Rich::FromHtml(written);
+        auto forwarded { std::make_shared<Mail>(mail) };
+        forwarded->html = std::move(html);
+        d.forwarded = std::move(forwarded);
+    }
 
     // Which ones were added isn't known: not the ones in what it answers to
     std::vector<std::string> quoted;
@@ -366,6 +380,10 @@ ComposeWindow::ComposeWindow(Letter draft) noexcept : m_draft(std::move(draft)),
     m_title.setTruncates(true);
     m_title.layout().setFlexShrink(1.f);
     m_send.onClick.subscribe(this, [this](const CZPointerButtonEvent &){ later([this]{ send(); }); });
+    App::SetHelpTag(&m_send, "send");
+    App::SetHelpTag(&m_attach, "attach");
+    App::SetHelpTag(&m_formatButton, "format-bar");
+    App::SetHelpTag(&m_more, "bcc");
     m_attach.onClick.subscribe(this, [this](const CZPointerButtonEvent &){ later([this]{ chooseFiles(); }); });
 
     m_formatButton.onClick.subscribe(this, [](const CZPointerButtonEvent &){
@@ -500,6 +518,18 @@ ComposeWindow::ComposeWindow(Letter draft) noexcept : m_draft(std::move(draft)),
     m_text.addFocusArea(&m_bar);
     m_text.load(m_draft.text, mail.attachments);
     m_text.setCaret(0);
+
+    if (m_draft.forwarded)
+    {
+        // Pictures of the web as the viewer would (it's sent with them anyway)
+        m_forwarded = std::make_unique<BodyView>(&m_page);
+        m_forwarded->layout().setMargin(YGEdgeTop, 8.f);
+        m_forwarded->setMail(m_draft.forwarded, App::Data().settings.loadRemote);
+        m_forwarded->onResized = [this]{ updateForwarded(); };
+        m_forwarded->onPressed = [this]{ m_text.setKeyboardFocus(false); };
+        m_forwarded->onLink = [](const std::string &url){ App::Open(url); };
+        m_scroll.onOffsetChanged.subscribe(this, [this]{ updateForwarded(); });
+    }
     m_text.onPicture = [this](const std::string &type, const std::string &data){
         Attachment a;
         a.type = type;
@@ -935,6 +965,22 @@ void ComposeWindow::updateWidth() noexcept
     const float width { float(worldRect().width()) };
     m_page.layout().setWidth(width);
     m_text.setWrapWidth(std::max(100.f, width - 32.f));
+
+    if (m_forwarded)
+    {
+        m_forwarded->setWidth(std::max(100.f, width - 32.f));
+        updateForwarded();
+    }
+}
+
+void ComposeWindow::updateForwarded() noexcept
+{
+    if (!m_forwarded)
+        return;
+
+    // Only what's in view is painted
+    const SkIRect view { m_scroll.worldRect() };
+    m_forwarded->showRange(float(view.top()), float(view.bottom()));
 }
 
 void ComposeWindow::layoutEvent(const CZLayoutEvent &e)
@@ -1168,16 +1214,25 @@ Mail ComposeWindow::written() const noexcept
 
     const Rich text { m_text.written() };
     const std::vector<std::string> pictures { text.pictures() };
+    const auto forwards { [this](const Attachment &a){ return m_draft.forwarded && !a.id.empty() && m_draft.forwarded->html.find("cid:" + a.id) != std::string::npos; } };
 
     // Not the pictures deleted from the text (they come back if it's undone)
     for (const Attachment &a : m_draft.mail.attachments)
-        if (!a.shown || std::find(pictures.begin(), pictures.end(), a.id) != pictures.end())
+        if (!a.shown || std::find(pictures.begin(), pictures.end(), a.id) != pictures.end() || forwards(a))
             m.attachments.push_back(a);
 
     // Only text if it says it all, as others do
     m.text = text.text();
     m.rich = !text.plain();
     m.html = m.rich ? text.html() : "";
+
+    // What's forwarded, as it came (see Letter::forwarded)
+    if (m_draft.forwarded)
+    {
+        m.html = WithForwarded(text.html(), m_draft.forwarded->html);
+        m.text += "\n" + m_draft.forwarded->text;
+        m.rich = true;
+    }
     m.date = Now();
     return m;
 }
