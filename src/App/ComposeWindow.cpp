@@ -997,7 +997,7 @@ void ComposeWindow::pointerButtonEvent(const CZPointerButtonEvent &e)
     if (e.pressed && e.button == BTN_RIGHT && scene().pointerFocus() == &m_text)
         return showMenu(e, [this](MMenu &menu){
             const bool some { m_text.hasSelection() };
-            const auto event { []() -> const CZInputEvent& { return AKApp::Get()->pointer().history().button; } };
+            const auto event { []() -> const CZInputEvent& { return AKApp::Get()->latestInput(); } };
 
             // The press in the menu took the keyboard from it
             const auto back { [this]{ later([this]{ m_text.setKeyboardFocus(true); }); } };
