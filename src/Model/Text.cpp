@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cerrno>
+#include <charconv>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -854,6 +855,133 @@ std::string TameHtml(std::string_view html) noexcept
         }
 
         out += whole;
+    });
+
+    return out;
+}
+
+bool HasColors(const std::string &html) noexcept
+{
+    const std::string lower { Lower(html) };
+
+    for (const char *mark : { "bgcolor", "background", "<font color", " color=" })
+        if (lower.find(mark) != std::string::npos)
+            return true;
+
+    // "color:" of anything but black, what some apps write everywhere
+    for (size_t i = lower.find("color:"); i != std::string::npos; i = lower.find("color:", i + 6))
+    {
+        const std::string value { Trim(std::string_view(lower).substr(i + 6, 20)) };
+
+        if (i > 0 && lower[i - 1] == '-')
+            continue;
+
+        if (!value.starts_with("#000") && !value.starts_with("black") && !value.starts_with("rgb(0,0,0)") && !value.starts_with("rgb(0, 0, 0)") &&
+            !value.starts_with("inherit") && !value.starts_with("windowtext"))
+            return true;
+    }
+
+    return false;
+}
+
+bool KnowsDark(const std::string &html) noexcept
+{
+    bool found { false };
+    ForEachTag(html, [](std::string_view){}, [&found](const std::string &tag, std::string_view whole){
+        if (found || tag != "meta")
+            return;
+
+        const std::string lower { Lower(whole) };
+        found = lower.find("color-scheme") != std::string::npos && lower.find("dark") != std::string::npos;
+    });
+    return found;
+}
+
+/// See TameStyles().
+static std::string TameStyle(std::string_view css, bool dark) noexcept
+{
+    static constexpr float Unit { 6.f }; // As if the window was 600 px tall
+    const std::string lower { Lower(css) };
+    std::string out;
+    out.reserve(css.size());
+
+    for (size_t i = 0; i < css.size(); )
+    {
+        if (!dark && lower.compare(i, 20, "prefers-color-scheme") == 0)
+        {
+            out += "prefers-nothing";
+            i += 20;
+            continue;
+        }
+
+        const bool digit { std::isdigit(uint8_t(css[i])) || (css[i] == '.' && i + 1 < css.size() && std::isdigit(uint8_t(css[i + 1]))) };
+        const char before { i > 0 ? css[i - 1] : ' ' };
+
+        if (!digit || std::isalnum(uint8_t(before)) || uint8_t(before) >= 0x80 || std::strchr("_.#", before))
+        {
+            out += css[i++];
+            continue;
+        }
+
+        size_t end { i };
+
+        while (end < css.size() && (std::isdigit(uint8_t(css[end])) || css[end] == '.'))
+            end++;
+
+        size_t unit { end };
+
+        while (unit < css.size() && std::isalpha(uint8_t(css[unit])))
+            unit++;
+
+        const std::string name { lower.substr(end, unit - end) };
+        const std::string number { css.substr(i, end - i) };
+
+        if (name == "vh" || name == "dvh" || name == "svh" || name == "lvh" || name == "vb" || name == "vmin" || name == "vmax")
+        {
+            float value { 0.f };
+            std::from_chars(number.data(), number.data() + number.size(), value);
+            out += std::to_string(int(std::clamp(value, 0.f, 1000.f) * Unit)) + "px";
+        }
+        else
+            out += css.substr(i, unit - i);
+
+        i = unit;
+    }
+
+    return out;
+}
+
+std::string TameStyles(std::string_view html, bool dark) noexcept
+{
+    std::string out;
+    out.reserve(html.size());
+    bool style { false };
+
+    ForEachTag(html, [&](std::string_view text){
+        out += style ? TameStyle(text, dark) : std::string(text);
+    }, [&](const std::string &tag, std::string_view whole){
+        if (tag == "style" || tag == "/style")
+            style = tag[0] != '/';
+
+        // Only in its style: an address may have anything
+        const std::string lower { Lower(whole) };
+        size_t at { lower.find("style=") };
+
+        while (at != std::string::npos && at > 0 && !std::strchr(" \t\r\n\"'/", lower[at - 1]))
+            at = lower.find("style=", at + 6);
+
+        const size_t from { at == std::string::npos ? at : at + 7 };
+
+        if (from == std::string::npos || from >= whole.size() || (whole[from - 1] != '"' && whole[from - 1] != '\''))
+        {
+            out += whole;
+            return;
+        }
+
+        const size_t to { std::min(whole.find(whole[from - 1], from), whole.size()) };
+        out += whole.substr(0, from);
+        out += TameStyle(whole.substr(from, to - from), dark);
+        out += whole.substr(to);
     });
 
     return out;

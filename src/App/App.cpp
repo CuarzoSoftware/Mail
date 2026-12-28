@@ -1,4 +1,5 @@
 #include <App/App.h>
+#include <App/BodyView.h>
 #include <App/Loader.h>
 #include <App/MailWindow.h>
 #include <CZ/Services/SVAccounts.h>
@@ -208,6 +209,7 @@ void Unload() noexcept
     s_syncingCheck.reset();
     s_undo.clear();
     s_accounts.reset();
+    BodyView::Unload();
     Loader::Stop();
     std::error_code ec;
 

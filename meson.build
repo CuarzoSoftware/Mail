@@ -56,18 +56,11 @@ if get_option('app')
     cz_marco_dep  = dependency('cz-marco', fallback : ['cz-marco', 'cz_marco_dep'])
     cz_heaven_dep = dependency('cz-heaven-client', fallback : ['cz-heaven', 'cz_heaven_client_dep'])
 
-    # Messages in HTML (see third_party/README.md)
-    litehtml = static_library(
-        'cz-mail-litehtml',
-        sources : run_command('find', './third_party/litehtml/src', '-type', 'f', '(', '-name', '*.cpp', '-o', '-name', '*.c', ')', check : false).stdout().strip().split('\n'),
-        include_directories : ['./third_party/litehtml/include', './third_party/litehtml/include/litehtml', './third_party/litehtml/src/gumbo/include', './third_party/litehtml/src/gumbo/include/gumbo'],
-        cpp_args : ['-w'],
-        c_args : ['-w'],
-        install : false)
-
-    litehtml_dep = declare_dependency(
-        include_directories : include_directories('./third_party/litehtml/include', is_system : true),
-        link_with : litehtml)
+    # The messages are web pages. WebKit's WPE port is built by cz-webkit, so it may not be where the system looks for libraries
+    cz_webview_dep = dependency('cz-kay-webview', fallback : ['cz-kay', 'cz_kay_webview_dep'])
+    webkit_dep     = dependency('wpe-webkit-2.0', version : '>= 2.54', include_type : 'system')
+    webkit_libdir  = webkit_dep.get_variable(pkgconfig : 'libdir', internal : 'libdir')
+    webkit_rpath   = webkit_libdir.startswith('/usr/lib') and not webkit_libdir.contains('cz-webkit') ? '' : webkit_libdir
 
     executable(
         'cz-mail',
@@ -76,16 +69,19 @@ if get_option('app')
         include_directories : ['./src'],
         dependencies : [
             model_dep,
-            litehtml_dep,
             cz_core_dep,
             cz_skia_dep,
             cz_ream_dep,
             cz_kay_dep,
+            cz_webview_dep,
+            webkit_dep,
             cz_marco_dep,
             cz_heaven_dep,
             cz_services_dep,
             systemd_dep,
         ],
+        build_rpath : webkit_rpath,
+        install_rpath : webkit_rpath,
         install : true)
 
     install_data('data/org.cuarzo.Mail.desktop',

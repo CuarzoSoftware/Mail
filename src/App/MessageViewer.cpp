@@ -267,6 +267,7 @@ MessageCard::MessageCard(ViewerActions &actions, AKNode *parent) noexcept : AKRo
         if (m_actions.link)
             m_actions.link(url);
     };
+    body.onBlocked = [this]{ updateBody(); };
     body.onContextMenu = [this](const std::string &link, const CZPointerButtonEvent &e){
         if (m_actions.text)
             m_actions.text(m_key, link, e);
@@ -657,6 +658,12 @@ MessageViewer::MessageViewer(AKNode *parent) noexcept : AKContainer(YGFlexDirect
     m_page.layout().setPadding(YGEdgeTop, 4.f);
     m_page.layout().setGap(YGGutterRow, 10.f);
 
+    m_cover.setPassive();
+    m_cover.setColor(AKTheme::WindowBackground);
+    m_cover.setVisible(false);
+    m_cover.layout().setPositionType(YGPositionTypeAbsolute);
+    m_cover.layout().setPosition(YGEdgeAll, 0.f);
+
     m_none.setPassive();
     m_none.setFontSize(20.f);
     m_none.setTextColor(AKTheme::TertiaryLabel);
@@ -673,11 +680,17 @@ MessageViewer::MessageViewer(AKNode *parent) noexcept : AKContainer(YGFlexDirect
     m_scroll.onContentBoundsChanged.subscribe(this, [this]{ m_updateTimer.start(0); });
     m_updateTimer.setCallback([this](CZTimer*){ update(); });
 
+    // They take longer than expected: at least who they're from
+    m_revealTimer.setCallback([this](CZTimer*){
+        m_hidden = 0;
+        m_cover.setVisible(false);
+    });
+
     // Seen for a moment: read
     m_seenTimer.setCallback([this](CZTimer*){
         std::vector<std::string> keys;
 
-        if (!activated())
+        if (!activated() || !ready())
         {
             m_seenTimer.start(500);
             return;
@@ -735,6 +748,7 @@ void MessageViewer::show(const std::vector<const Message*> &messages, const std:
             card->setWidth(width);
             card->body.onPressed = [this, c { card.get() }]{ pressedIn(*c); };
             card->body.onResized = [this]{ m_updateTimer.start(0); };
+            card->body.onAnchor = [this, c { card.get() }](float y){ scrollToAnchor(*c, y); };
         }
 
         if (another)
@@ -742,6 +756,7 @@ void MessageViewer::show(const std::vector<const Message*> &messages, const std:
             m_scroll.setOffsetY(0);
             m_focus = messages.size() > 1 ? focus : "";
             m_focusTries = 0;
+            hideUntilReady();
         }
     }
 
@@ -762,9 +777,23 @@ void MessageViewer::showFile(std::shared_ptr<const Mail> mail) noexcept
     card->setWidth(float(worldRect().width()) - 2.f * PageMargin);
     card->body.onPressed = [this, c { card.get() }]{ pressedIn(*c); };
     card->body.onResized = [this]{ m_updateTimer.start(0); };
+    card->body.onAnchor = [this, c { card.get() }](float y){ scrollToAnchor(*c, y); };
     card->showFile(std::move(mail));
+    hideUntilReady();
     m_middle.setVisible(false);
     m_updateTimer.start(0);
+}
+
+bool MessageViewer::ready() const noexcept
+{
+    return std::all_of(m_cards.begin(), m_cards.end(), [](const auto &c){ return c->body.ready(); });
+}
+
+void MessageViewer::hideUntilReady() noexcept
+{
+    m_cover.setVisible(true);
+    m_hidden = 2;
+    m_revealTimer.start(400);
 }
 
 void MessageViewer::pressedIn(MessageCard &card) noexcept
@@ -781,23 +810,47 @@ void MessageViewer::update() noexcept
 {
     const SkIRect view { m_scroll.worldRect() };
 
-    // Once the ones above it have their heights
-    if (!m_focus.empty())
+    const bool all { ready() };
+
+    // Once they have their heights, which may still change a bit (e.g. a notice above the text)
+    if (!m_focus.empty() && all)
     {
-        if (MessageCard *c { card(m_focus) }; c && c->worldRect().height() > 0 && ++m_focusTries < 6)
+        if (MessageCard *c { card(m_focus) }; c && c->worldRect().height() > 0 && ++m_focusTries < 25)
         {
             const int to { c->worldRect().top() - m_page.worldRect().top() - int(PageMargin) };
             m_scroll.setOffsetY(-std::max(0, to));
             m_updateTimer.start(16);
         }
-        else if (!c || m_focusTries >= 6)
+        else if (!c || m_focusTries >= 25)
             m_focus.clear();
     }
 
+    // From the offset: where they are is only known once laid out
     for (const auto &card : m_cards)
-        card->body.showRange(float(view.top()), float(view.bottom()));
+    {
+        const float top { -float(m_scroll.offsetY()) - float(card->body.worldRect().top() - m_page.worldRect().top()) };
+        card->body.showRange(top, top + float(view.height()));
+    }
+
+    // Laid out, and in its place
+    if (m_hidden > 0 && all)
+    {
+        if (--m_hidden == 0)
+        {
+            m_revealTimer.stop();
+            m_cover.setVisible(false);
+        }
+        else
+            m_updateTimer.start(16);
+    }
 
     m_seenTimer.start(600);
+}
+
+void MessageViewer::scrollToAnchor(const MessageCard &card, float y) noexcept
+{
+    m_focus.clear();
+    m_scroll.setOffsetY(-Int32(std::max(0.f, float(card.body.worldRect().top() - m_page.worldRect().top()) + y)));
 }
 
 void MessageViewer::layoutEvent(const CZLayoutEvent &e)

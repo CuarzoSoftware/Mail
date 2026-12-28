@@ -3,6 +3,7 @@
 
 #include <App/BodyView.h>
 #include <Model/Files.h>
+#include <CZ/AK/Nodes/AKCanvas.h>
 #include <CZ/AK/Nodes/AKActivityIndicator.h>
 #include <CZ/AK/Nodes/AKButton.h>
 #include <CZ/AK/Nodes/AKFontIcon.h>
@@ -198,16 +199,21 @@ protected:
 private:
     void update() noexcept;
     void pressedIn(MessageCard &card) noexcept;
+    bool ready() const noexcept;
+    void hideUntilReady() noexcept;
+    void scrollToAnchor(const MessageCard &card, float y) noexcept;
 
     CZ::AKScroll m_scroll { this };
     CZ::AKContainer m_page { YGFlexDirectionColumn, false, &m_scroll };
     std::vector<std::unique_ptr<MessageCard>> m_cards;
+    CZ::AKSolidColor m_cover { 0, this };   // While they're laid out
     CZ::AKContainer m_middle { YGFlexDirectionColumn, false, this };
     CZ::AKText m_none { "", &m_middle };
     CZ::AKButton m_addAccount { "Internet Accounts…", &m_middle }; // Without any
     std::string m_focus;        // To be scrolled to once it's laid out
     int m_focusTries { 0 };
-    CZ::CZTimer m_seenTimer, m_updateTimer;
+    int m_hidden { 0 };         // Laid out, but not seen yet: the updates left
+    CZ::CZTimer m_seenTimer, m_updateTimer, m_revealTimer;
 };
 
 }

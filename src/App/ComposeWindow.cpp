@@ -978,9 +978,8 @@ void ComposeWindow::updateForwarded() noexcept
     if (!m_forwarded)
         return;
 
-    // Only what's in view is painted
-    const SkIRect view { m_scroll.worldRect() };
-    m_forwarded->showRange(float(view.top()), float(view.bottom()));
+    const float top { -float(m_scroll.offsetY()) - float(m_forwarded->worldRect().top() - m_page.worldRect().top()) };
+    m_forwarded->showRange(top, top + float(m_scroll.worldRect().height()));
 }
 
 void ComposeWindow::layoutEvent(const CZLayoutEvent &e)

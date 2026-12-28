@@ -83,6 +83,20 @@ std::string Quote(const std::string &text) noexcept;
  */
 std::string TameHtml(std::string_view html) noexcept;
 
+/// The message chose its colors, so it's shown as it was made: over white.
+bool HasColors(const std::string &html) noexcept;
+
+/// The message says it can also be shown in the dark ("color-scheme", in the meta that WebKit reads).
+bool KnowsDark(const std::string &html) noexcept;
+
+/**
+ * @brief @p html with styles that suit a page as tall as what it has.
+ *
+ * Sizes relative to the window's height would make it taller without end: they become fixed ones. Unless @p dark, its
+ * rules for dark windows are never used.
+ */
+std::string TameStyles(std::string_view html, bool dark) noexcept;
+
 /// @p html without the message it answers, when it only has it at its end (else, as it is).
 std::string WithoutQuote(const std::string &html) noexcept;
 

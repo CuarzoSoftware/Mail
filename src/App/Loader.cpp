@@ -1,6 +1,5 @@
 #include <App/Loader.h>
 #include <CZ/Core/CZEventSource.h>
-#include <CZ/Services/SVDAV.h>
 #include <atomic>
 #include <condition_variable>
 #include <deque>
@@ -18,7 +17,7 @@ using namespace CZ;
 namespace ML::Loader
 {
 
-static constexpr size_t Threads { 4 }, MaxSize { 20 << 20 }, MaxKept { 64 << 20 };
+static constexpr size_t Threads { 4 }, MaxKept { 64 << 20 };
 
 struct State
 {
@@ -125,21 +124,6 @@ void Run(const std::string &key, std::function<std::string()> work, std::functio
     }
 
     s.wake.notify_one();
-}
-
-void Get(const std::string &url, std::function<void(const std::string&)> done) noexcept
-{
-    Run(url, [url]{
-        // Only a request: it isn't WebDAV's
-        SVDAV client { "", "" };
-        client.setCancelFlag(&s_state->quit);
-        auto answer { client.request("GET", url) };
-
-        if (answer.status != 200 || answer.body.size() > MaxSize)
-            answer.body.clear();
-
-        return std::move(answer.body);
-    }, std::move(done));
 }
 
 void Stop() noexcept

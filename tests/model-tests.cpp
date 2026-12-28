@@ -234,6 +234,15 @@ static void Html() noexcept
     OK(TameHtml(deep + "x").size() < 2000);
     OK(TameHtml(deep + "x").ends_with("x"));
     OK(TameHtml("a<script>b</script>c<form>d</form>") == "acd");
+
+    // Sizes of the window become fixed ones, but only in styles
+    OK(TameStyles("<div style=\"height:100vh;width:50%\">100vh</div>", false) == "<div style=\"height:600px;width:50%\">100vh</div>");
+    OK(TameStyles("<style>a{min-height:1.5VH;margin:3px;color:#5vh}</style>", false) == "<style>a{min-height:9px;margin:3px;color:#5vh}</style>");
+    OK(TameStyles("<a href=\"x?style=10vh\" title='10vh'>y</a>", false) == "<a href=\"x?style=10vh\" title='10vh'>y</a>");
+    OK(TameStyles("<style>@media (prefers-color-scheme:dark){}</style>", false).find("prefers-color-scheme") == std::string::npos);
+    OK(TameStyles("<style>@media (prefers-color-scheme:dark){}</style>", true).find("prefers-color-scheme") != std::string::npos);
+    OK(KnowsDark("<head><meta name=\"color-scheme\" content=\"light dark\"></head>") && !KnowsDark("<meta name=\"color-scheme\" content=\"light\">color-scheme dark"));
+    OK(HasColors("<p style=\"color:#f00\">") && !HasColors("<p style=\"color:#000000\">"));
 }
 
 static void Storing() noexcept

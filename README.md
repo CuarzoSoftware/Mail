@@ -10,7 +10,7 @@ gets new messages, tells about them and sends yours, even while it's closed.
   the password are enough, as their servers are found. Each has its mailboxes in the sidebar, and
   the favorites (All Inboxes, Flagged, Drafts, Sent) join the ones of all the accounts.
 - **Conversations**: a message is shown with its answers, also the ones in Sent. They can be turned off.
-- **Messages** as text or HTML, with their pictures (also the attached ones) and attachments. The pictures of the web aren't
+- **Messages** as text or HTML, drawn by WebKit as a browser would (their scripts never run), with their pictures (also the attached ones) and attachments. The pictures of the web aren't
   loaded unless asked (they tell the sender that the message was read), or always if chosen in the
   settings.
 - **Styles** in what's written: fonts, sizes, colors, bold, italic…, alignment, lists, indentation and
@@ -54,13 +54,16 @@ In `$XDG_DATA_HOME/cz-mail/` (`src/Model/Files.h` tells all of it):
 
 The code: `src/Model/Mime.h` (reading and writing messages), `src/Model/Rich.h` (text with
 styles, from and to HTML), `src/Model/Store.h` (what's shown: the
-server's, with the changes over it), `src/Task/Worker.h` (an account's thread), `src/App/HtmlDocument.h`
-(HTML messages, laid out by the [litehtml](third_party/README.md) included here).
+server's, with the changes over it), `src/Task/Worker.h` (an account's thread), `src/App/BodyView.h`
+(the text of a message, a web page).
 
 ## Building
 
 Mail is built with the Cuarzo tree (`subprojects/cz-mail`, option `with_mail`, which also builds
 Taskd). The app can be left out (option `app`: the task alone).
+
+It shows the messages with Kay's web view (`cz-kay-webview`), which needs the WebKit of
+[cz-webkit](https://github.com/CuarzoSoftware/WebKit), built before.
 
 ```bash
 $ cz-mail
