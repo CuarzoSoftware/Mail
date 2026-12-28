@@ -211,6 +211,13 @@ protected:
     /* What it's in is scrolled, and a finger's tap comes as the pointer's */
 
     void pointerScrollEvent(const CZPointerScrollEvent &e) override { AKRenderable::pointerScrollEvent(e); }
+
+    /* It's as large as the message, and only Mail scrolls it: zoomed by pinching, part of it couldn't be seen */
+
+    bool event(const CZEvent &e) noexcept override
+    {
+        return e.type() == CZEvent::Type::PointerPinchUpdate ? AKRenderable::event(e) : AKWebView::event(e);
+    }
     void touchDownEvent(const CZTouchDownEvent &e) override { AKRenderable::touchDownEvent(e); }
     void touchMoveEvent(const CZTouchMoveEvent &e) override { AKRenderable::touchMoveEvent(e); }
     void touchUpEvent(const CZTouchUpEvent &e) override { AKRenderable::touchUpEvent(e); }
