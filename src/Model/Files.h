@@ -108,7 +108,8 @@ struct Change
     std::string box, name;
     uint32_t flags { 0 };
     bool add { true };
-    Time after { 0 };           ///< Send: not before
+    Time after { 0 };           ///< Not before
+    int tries { 0 };            ///< Times the server said no (it's tried again some)
     std::string error;          ///< Send: why it wasn't sent
     Ref answers;                ///< Send: the message it answers or forwards...
     uint32_t answerFlag { 0 };  ///< ...gets this flag

@@ -52,7 +52,8 @@ private:
     void readRequests() noexcept;
     void sendMessages() noexcept;                   // The ones whose time came
     bool doChanges() noexcept;                      // False: the connection was lost
-    bool doChange(Change &change) noexcept;
+    bool doChange(Change &change) noexcept;         // Refused, but to be tried again: its `tries` grow
+    bool waits(const Change &change, const std::vector<Change> &waiting) const noexcept; // For one of them
     bool service() noexcept;                        // Between steps of something long: what the user is waiting for
     Mailbox *box(const std::string &name) noexcept;
     Mailbox *box(Role role) noexcept;
@@ -98,6 +99,8 @@ private:
     std::vector<Ref> m_wanted;              // Messages the user is waiting for
     bool m_listDirty { true }, m_full { true }, m_urgent { false };
     Time m_nextSend { 0 };                  // 0: nothing waits
+    Time m_nextTry { 0 };                   // Of the changes the server refused. 0: none
+    std::map<std::pair<std::string, std::string>, CZ::SVIMAP::Moved> m_copied; // By change and mailbox: moved, but still to be erased there
     Time m_lastFull { 0 };
     bool m_inService { false };
 

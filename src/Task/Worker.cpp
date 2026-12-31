@@ -17,11 +17,24 @@ static constexpr const char *Fields { "FROM SENDER TO CC SUBJECT DATE MESSAGE-ID
 static constexpr size_t TextSize { 6000 };          // Enough for a preview, also after an HTML's styles
 static constexpr size_t FetchAtOnce { 40 };
 static constexpr int FullSeconds { 5 * 60 };        // Between looks at every mailbox
+static constexpr int TryAgain[] { 2, 5, 15, 30 };   // Seconds before each new try of what the server refused
 static constexpr uint32_t PrefetchMax { 2 << 20 };  // Bigger ones are downloaded when opened
 
 static uint32_t LimitOf(const Mailbox &m) noexcept
 {
     return m.limit ? m.limit : m.role == Role::Junk || m.role == Role::Trash ? 200 : 1000;
+}
+
+/// The server's answer has a code (RFC 5530) that says trying again is useless.
+static bool ForGood(const std::string &answer) noexcept
+{
+    const std::string lower { Lower(answer) };
+
+    for (const char *code : { "[alreadyexists]", "[cannot]", "[noperm]", "[overquota]" })
+        if (lower.starts_with(code))
+            return true;
+
+    return false;
 }
 
 /// How many of the newest messages are downloaded without opening them.
@@ -138,6 +151,7 @@ void Worker::run() noexcept
 
         const Time now { Now() };
         const auto untilSend { [&]{ return m_nextSend ? std::max<Time>(0, m_nextSend - Now()) : 3600; } };
+        const auto untilNext { [&]{ return m_nextTry ? std::min(untilSend(), std::max<Time>(0, m_nextTry - Now())) : untilSend(); } };
 
         if (m_pop)
         {
@@ -215,7 +229,7 @@ void Worker::run() noexcept
         if (!m_dirty.empty() || m_full)
             continue;
 
-        const int wait { int(std::clamp<Time>(std::min<Time>(m_lastFull + FullSeconds - Now(), untilSend()), 1, FullSeconds) * 1000) };
+        const int wait { int(std::clamp<Time>(std::min<Time>(m_lastFull + FullSeconds - Now(), untilNext()), 1, FullSeconds) * 1000) };
 
         if (!m_imap.has("IDLE"))
         {
@@ -504,6 +518,16 @@ void Worker::sendMessages() noexcept
 
 bool Worker::doChanges() noexcept
 {
+    std::vector<Change> waiting;
+    m_nextTry = 0;
+
+    const auto wait { [&](const Change &c){
+        if (c.after > Now())
+            m_nextTry = m_nextTry ? std::min(m_nextTry, c.after) : c.after;
+
+        waiting.push_back(c);
+    } };
+
     for (Change &c : m_files.changes())
     {
         if (m_quit)
@@ -512,18 +536,63 @@ bool Worker::doChanges() noexcept
         if (c.kind == Change::Kind::Send || !c.error.empty())
             continue;
 
+        // Refused before, or it depends on one that was
+        if (c.after > Now() || waits(c, waiting))
+        {
+            wait(c);
+            continue;
+        }
+
         // In the order they were made: the rest wait for this one
+        const int tries { c.tries };
+
         if (!doChange(c))
             return false;
+
+        if (c.tries != tries)
+        {
+            // Unless it was undone meanwhile
+            if (m_files.change(c.id))
+            {
+                m_files.saveChange(c);
+                wait(c);
+            }
+            continue;
+        }
 
         if (!c.error.empty())
             continue;
 
         m_files.saveMoved(m_moved);
         m_files.removeChange(c.id);
+        std::erase_if(m_copied, [&c](const auto &copied){ return copied.first.first == c.id; });
     }
 
     return true;
+}
+
+bool Worker::waits(const Change &c, const std::vector<Change> &waiting) const noexcept
+{
+    const auto ofMailboxes { [](const Change &x){ return x.kind == Change::Kind::Create || x.kind == Change::Kind::Rename || x.kind == Change::Kind::Delete; } };
+
+    for (const Change &w : waiting)
+    {
+        if (ofMailboxes(c) || ofMailboxes(w))
+            return true;
+
+        for (const Ref &r : c.messages)
+        {
+            // The message it saves
+            if (r.box == "@" + w.id)
+                return true;
+
+            for (const Ref &o : w.messages)
+                if (now(r) == now(o))
+                    return true;
+        }
+    }
+
+    return false;
 }
 
 bool Worker::doChange(Change &c) noexcept
@@ -540,10 +609,28 @@ bool Worker::doChange(Change &c) noexcept
         uids.erase(std::unique(uids.begin(), uids.end()), uids.end());
     }
 
-    // It said no: things go back to how they are there
-    const auto refused { [&](const std::string &what, const std::string &name){
+    const int tries { c.tries };
+
+    // Refused before: the mailbox is opened again, in case that was why
+    if (tries > 0)
+        m_selected.clear();
+
+    // It said no: it's tried again later, and after some times things go back to how they are there
+    const auto refused { [&](const std::string &what, const std::string &name, bool again = true){
         if (lost() || m_quit)
             return false;
+
+        if (again && tries < int(std::size(TryAgain)) && !ForGood(m_imap.error().answer))
+        {
+            log(what + ", it will be tried again: " + m_imap.error().message);
+            c.tries = tries + 1;
+            c.after = Now() + TryAgain[tries];
+            return true;
+        }
+
+        // If the ones of other mailboxes are tried again, these aren't
+        if (c.kind == Change::Kind::Flags || c.kind == Change::Kind::Move || c.kind == Change::Kind::Erase)
+            std::erase_if(c.messages, [&](const Ref &r){ return now(r).box == name; });
 
         log(what + ": " + m_imap.error().message);
         m_files.addNotice(what + ". " + m_imap.error().message);
@@ -622,11 +709,32 @@ bool Worker::doChange(Change &c) noexcept
             if (m_pop)
                 for (const uint32_t uid : uids)
                     moved.emplace_back(uid, to->uidNext++);
-            else if (!select(name) || !m_imap.move(SVIMAP::Set(uids), c.box, moved))
+            else
             {
-                if (!refused("Messages couldn’t be moved to “" + to->title + "”", name))
-                    return false;
-                continue;
+                const std::pair key { c.id, name };
+                const bool selected { select(name) };
+                bool done { false }, again { true };
+
+                // Without MOVE they're copied, then erased: never copied twice
+                if (const auto copied { m_copied.find(key) }; copied != m_copied.end())
+                {
+                    moved = copied->second;
+                    done = selected && m_imap.erase(SVIMAP::Set(uids));
+                }
+                else if (selected && !(done = m_imap.move(SVIMAP::Set(uids), c.box, moved)))
+                {
+                    if (!moved.empty())
+                        m_copied[key] = moved;
+                    else
+                        again = m_imap.has("MOVE") || m_imap.has("UIDPLUS"); // Others don't tell if they were copied
+                }
+
+                if (!done)
+                {
+                    if (!refused("Messages couldn’t be moved to “" + to->title + "”", name, again))
+                        return false;
+                    continue;
+                }
             }
 
             // It didn't tell where they are now: found by their ids
@@ -704,6 +812,9 @@ bool Worker::doChange(Change &c) noexcept
             if (!refused("A message couldn’t be saved in “" + to->title + "”", c.box))
                 return false;
 
+            if (c.tries != tries)
+                return true;
+
             // It may be the only copy: it stays here
             c.error = "It couldn’t be saved";
             m_files.saveChange(c);
@@ -720,6 +831,13 @@ bool Worker::doChange(Change &c) noexcept
         }
         else
             m_dirty.insert(c.box);
+
+        // Now only the draft it replaces has to be erased, so it's never saved twice
+        if (!byBox.empty())
+        {
+            c.kind = Change::Kind::Erase;
+            m_files.saveChange(c);
+        }
 
         return eraseAll();
     }
@@ -788,7 +906,7 @@ bool Worker::doChange(Change &c) noexcept
 
         // Not while it's the one open
         if (m_selected == c.box && !select("INBOX"))
-            return false;
+            return refused("The mailbox “" + m->title + "” couldn’t be changed", "INBOX");
 
         if (c.kind == Change::Kind::Delete)
             return m_imap.deleteMailbox(c.box) || refused("The mailbox “" + m->title + "” couldn’t be deleted", "INBOX");

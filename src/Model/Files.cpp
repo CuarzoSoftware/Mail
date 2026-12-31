@@ -271,6 +271,7 @@ static Change ParseChange(const std::string &id, const std::string &text) noexce
         else if (key == "flags")        c.flags = uint32_t(strtoul(value.c_str(), nullptr, 10));
         else if (key == "add")          c.add = value == "1";
         else if (key == "after")        c.after = strtoll(value.c_str(), nullptr, 10);
+        else if (key == "tries")        c.tries = int(strtol(value.c_str(), nullptr, 10));
         else if (key == "error")        c.error = value;
         else if (key == "answers")      c.answers = ref();
         else if (key == "answer-flag")  c.answerFlag = uint32_t(strtoul(value.c_str(), nullptr, 10));
@@ -320,6 +321,9 @@ bool Files::saveChange(const Change &c) const noexcept
         out += "message=" + ref(r) + "\n";
 
     out += "box=" + Escape(c.box) + "\nname=" + Escape(c.name) + "\nflags=" + std::to_string(c.flags) + "\nadd=" + (c.add ? "1" : "0") + "\nafter=" + std::to_string(c.after) + "\n";
+
+    if (c.tries > 0)
+        out += "tries=" + std::to_string(c.tries) + "\n";
 
     if (!c.error.empty())
         out += "error=" + Escape(c.error) + "\n";

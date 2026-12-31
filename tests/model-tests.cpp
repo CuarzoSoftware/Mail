@@ -344,6 +344,17 @@ static void Storing() noexcept
     OK(files.takeChange(send.id));
     OK(files.removeChange(send.id));
 
+    // Refused by the server, to be tried again
+    Change refused;
+    refused.id = NewChangeId();
+    refused.kind = Change::Kind::Erase;
+    refused.messages = { { "A b", 3 } };
+    refused.after = 1234;
+    refused.tries = 2;
+    files.saveChange(refused);
+    OK(files.change(refused.id) == refused);
+    OK(files.removeChange(refused.id));
+
     files.request({ "message", "A/b c", "7" });
     files.request({ "message", "A/b c", "7" });
     const auto requests { files.takeRequests() };
