@@ -14,15 +14,13 @@
 #include <CZ/Marco/MDNDOffer.h>
 #include <linux/input-event-codes.h>
 #include <xkbcommon/xkbcommon-keysyms.h>
-#include <sys/epoll.h>
-#include <fcntl.h>
-#include <unistd.h>
 #include <algorithm>
 #include <cmath>
 #include <utility>
 
 #include <CZ/Core/CZKeymap.h>
 #include <CZ/Core/CZWeak.h>
+#include <CZ/Core/Utils/CZStringUtils.h>
 
 using namespace CZ;
 namespace fs = std::filesystem;
@@ -84,7 +82,7 @@ Letter Letter::FromLink(const std::string &link) noexcept
     const size_t question { std::min(rest.find('?'), rest.size()) };
     d.mail.to = ParseAddresses(DecodeFile(rest.substr(0, question)));
 
-    for (const std::string &field : Split(question < rest.size() ? std::string_view(rest).substr(question + 1) : std::string_view(), '&'))
+    for (const std::string &field : CZStringUtils::Split(question < rest.size() ? std::string_view(rest).substr(question + 1) : std::string_view(), '&'))
     {
         const size_t equal { field.find('=') };
 
@@ -92,7 +90,7 @@ Letter Letter::FromLink(const std::string &link) noexcept
             continue;
 
         // Only the ones that can't do any harm (never files)
-        const std::string name { Lower(field.substr(0, equal)) }, value { DecodeFile(field.substr(equal + 1)) };
+        const std::string name { CZStringUtils::Lower(field.substr(0, equal)) }, value { DecodeFile(field.substr(equal + 1)) };
         const auto add { [&value](std::vector<Address> &list){
             for (Address &a : ParseAddresses(value))
                 list.push_back(std::move(a));
@@ -152,16 +150,16 @@ Letter Letter::Answering(const Message &m, const Mail &mail, Answer answer, cons
         if (!mail.id.empty())
             d.mail.references.push_back(mail.id);
 
-        const std::string own { Lower(App::Sender(m.account).email) };
-        const bool mine { Lower(mail.from.email) == own };
+        const std::string own { CZStringUtils::Lower(App::Sender(m.account).email) };
+        const bool mine { CZStringUtils::Lower(mail.from.email) == own };
         d.mail.to = mine ? mail.to : !mail.replyTo.empty() ? mail.replyTo : std::vector<Address> { mail.from };
 
         if (answer == Answer::ReplyAll)
         {
             const auto add { [&](std::vector<Address> &list, const Address &a){
-                const std::string email { Lower(a.email) };
+                const std::string email { CZStringUtils::Lower(a.email) };
                 const auto has { [&email](const std::vector<Address> &l){
-                    return std::any_of(l.begin(), l.end(), [&email](const Address &x){ return Lower(x.email) == email; }); } };
+                    return std::any_of(l.begin(), l.end(), [&email](const Address &x){ return CZStringUtils::Lower(x.email) == email; }); } };
 
                 if (email != own && !has(d.mail.to) && !has(d.mail.cc))
                     list.push_back(a);
@@ -182,7 +180,7 @@ Letter Letter::Answering(const Message &m, const Mail &mail, Answer answer, cons
     if (answer == Answer::Forward && rich)
         d.forwarded = std::make_shared<const Mail>(mail);
 
-    Rich quoted { d.forwarded ? Rich() : rich ? Rich::FromHtml(mail.html) : Rich::FromText(Trim(selected.empty() ? mail.text : selected)) };
+    Rich quoted { d.forwarded ? Rich() : rich ? Rich::FromHtml(mail.html) : Rich::FromText(CZStringUtils::Trim(selected.empty() ? mail.text : selected)) };
 
     // Too long to be written over: only its start
     if (quoted.lines.size() > MaxQuoted)
@@ -611,7 +609,7 @@ ComposeWindow::~ComposeWindow() noexcept
 
 void ComposeWindow::updateTitle() noexcept
 {
-    const std::string title { Trim(m_subject.input.text()) };
+    const std::string title { CZStringUtils::Trim(m_subject.input.text()) };
     setTitle(title.empty() ? "New Message" : title);
     m_title.setText(title.empty() ? "New Message" : title);
 }
@@ -772,7 +770,7 @@ void ComposeWindow::updatePictures() noexcept
     }
 
     m_picturesRow.setVisible(any);
-    m_picturesSize.setText(compressing() ? "Compressing…" : "Attachments: " + SizeText(total));
+    m_picturesSize.setText(compressing() ? "Compressing…" : "Attachments: " + CZStringUtils::FormatBytes(total));
 }
 
 bool ComposeWindow::compressing() const noexcept
@@ -841,7 +839,7 @@ void ComposeWindow::attach(const std::vector<fs::path> &paths) noexcept
         // Before reading it
         if (picture ? pictures + size > MaxPictures : total + size > MaxFiles)
         {
-            failed = "“" + path.filename().string() + "” is too large: messages can have up to " + SizeText(MaxFiles) + " of files.";
+            failed = "“" + path.filename().string() + "” is too large: messages can have up to " + CZStringUtils::FormatBytes(MaxFiles) + " of files.";
             continue;
         }
 
@@ -919,9 +917,7 @@ void ComposeWindow::dropped(MDNDOffer &offer, const SkPoint &pos) noexcept
 {
     hideDrop();
 
-    const int fd { offer.hasMimeType("text/uri-list") ? offer.receive("text/uri-list") : -1 };
-
-    if (fd < 0)
+    if (!offer.hasMimeType("text/uri-list"))
         return;
 
     if (const size_t at { textAt(pos) }; at != std::string::npos)
@@ -930,32 +926,10 @@ void ComposeWindow::dropped(MDNDOffer &offer, const SkPoint &pos) noexcept
         m_text.setCaret(at);
     }
 
-    fcntl(fd, F_SETFL, O_NONBLOCK);
-    m_dropText.clear();
-    m_drop = CZEventSource::Make(fd, EPOLLIN, CZOwn::Own, [this](int fd, UInt32, CZEventSource*){
-        char buffer[4096];
-        ssize_t n;
-
-        while ((n = read(fd, buffer, sizeof(buffer))) > 0)
-            m_dropText.append(buffer, size_t(n));
-
-        if (n < 0 && errno == EAGAIN)
-            return;
-
-        // It may be told several times that it ended, until it's closed: the files only the first one
-        later([this, text { std::exchange(m_dropText, {}) }]{
-            m_drop.reset();
-            std::vector<fs::path> paths;
-
-            for (const std::string &line : Split(text, '\n'))
-                if (const std::string path { MFileChooser::UriToPath(Trim(line)) }; !path.empty())
-                    paths.emplace_back(path);
-
-            if (!paths.empty())
-                attach(paths);
-        });
+    offer.readFilesLater(true, [self = CZWeak<ComposeWindow>(this)](std::vector<fs::path> files){
+        if (self && !files.empty())
+            self->attach(files);
     });
-    offer.finish();
 }
 
 /* ------------------------------------------- Writing ------------------------------------------- */
@@ -1060,7 +1034,7 @@ void ComposeWindow::suggest(Field &field) noexcept
     if (!field.input.editor.editing())
         return;
 
-    const std::string text { field.input.text() }, typed { Trim(std::string_view(text).substr(LastStart(text))) };
+    const std::string text { field.input.text() }, typed { CZStringUtils::Trim(std::string_view(text).substr(LastStart(text))) };
 
     if (typed.empty() || typed.find('>') != std::string::npos)
         return;
@@ -1068,7 +1042,7 @@ void ComposeWindow::suggest(Field &field) noexcept
     auto people { App::Data().people(typed, 6) };
 
     // It's written already
-    if (people.empty() || (people.size() == 1 && Lower(people.front().email) == Lower(typed)))
+    if (people.empty() || (people.size() == 1 && CZStringUtils::Lower(people.front().email) == CZStringUtils::Lower(typed)))
         return;
 
     m_suggesting = &field;
@@ -1207,7 +1181,7 @@ Mail ComposeWindow::written() const noexcept
     m.to = ParseAddresses(m_to.input.text());
     m.cc = ParseAddresses(m_cc.input.text());
     m.bcc = ParseAddresses(m_bcc.input.text());
-    m.subject = Trim(m_subject.input.text());
+    m.subject = CZStringUtils::Trim(m_subject.input.text());
     m.references = m_draft.mail.references;
     m.id = m_draft.mail.id;
 
@@ -1256,7 +1230,7 @@ static constexpr const char *TooLarge { "This message is too large." };
 
 static std::string TooLargeDetails() noexcept
 {
-    return "Messages can have up to " + SizeText(MaxFiles) + " of files. Choose a lower image quality, or remove some.";
+    return "Messages can have up to " + CZStringUtils::FormatBytes(MaxFiles) + " of files. Choose a lower image quality, or remove some.";
 }
 
 static bool Fits(const Mail &mail) noexcept

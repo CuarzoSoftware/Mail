@@ -4,81 +4,14 @@
 #include <cstring>
 #include <map>
 #include <sys/random.h>
+#include <CZ/Core/Utils/CZStringUtils.h>
+#include <CZ/Core/Utils/CZBase64.h>
+using namespace CZ;
 
 namespace ML
 {
 
 /* ------------------------------------------ Encodings ------------------------------------------ */
-
-static constexpr char Base64[] { "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/" };
-
-std::string DecodeBase64(std::string_view s) noexcept
-{
-    static const auto table { []{
-        std::array<int8_t, 256> t;
-        t.fill(-1);
-
-        for (int i = 0; i < 64; i++)
-            t[uint8_t(Base64[i])] = int8_t(i);
-        return t;
-    }() };
-
-    std::string out;
-    out.reserve(s.size() * 3 / 4);
-    uint32_t bits { 0 };
-    int count { 0 };
-
-    for (const char c : s)
-    {
-        const int8_t value { table[uint8_t(c)] };
-
-        if (value < 0)
-        {
-            // The end (of a piece: some join several)
-            if (c == '=')
-                bits = 0, count = 0;
-            continue;
-        }
-
-        bits = (bits << 6) | uint32_t(value);
-        count += 6;
-
-        if (count >= 8)
-        {
-            count -= 8;
-            out += char((bits >> count) & 0xFF);
-        }
-    }
-
-    return out;
-}
-
-std::string EncodeBase64(std::string_view s, size_t lineLength) noexcept
-{
-    std::string out;
-    out.reserve(s.size() * 4 / 3 + s.size() / 50 + 8);
-    size_t line { 0 };
-
-    for (size_t i = 0; i < s.size(); i += 3)
-    {
-        const uint32_t a { uint8_t(s[i]) }, b { i + 1 < s.size() ? uint8_t(s[i + 1]) : 0u }, c { i + 2 < s.size() ? uint8_t(s[i + 2]) : 0u };
-        const uint32_t bits { a << 16 | b << 8 | c };
-
-        if (lineLength && line + 4 > lineLength)
-        {
-            out += "\r\n";
-            line = 0;
-        }
-
-        out += Base64[bits >> 18];
-        out += Base64[(bits >> 12) & 63];
-        out += i + 1 < s.size() ? Base64[(bits >> 6) & 63] : '=';
-        out += i + 2 < s.size() ? Base64[bits & 63] : '=';
-        line += 4;
-    }
-
-    return out;
-}
 
 static int Hex(char c) noexcept
 {
@@ -191,7 +124,7 @@ std::string DecodeWords(const std::string &text) noexcept
                 std::string data { text.substr(e + 1, end - e - 1) };
 
                 if ((text[c + 1] | 32) == 'b')
-                    data = DecodeBase64(data);
+                    data = CZBase64::Decode(data);
                 else
                 {
                     std::replace(data.begin(), data.end(), '_', ' ');
@@ -199,7 +132,7 @@ std::string DecodeWords(const std::string &text) noexcept
                 }
 
                 // A character may be in two words
-                if (Lower(name) != Lower(charset))
+                if (CZStringUtils::Lower(name) != CZStringUtils::Lower(charset))
                     flush();
 
                 charset = name;
@@ -242,7 +175,7 @@ static std::string EncodeWords(const std::string &text) noexcept
     for (size_t i = 0; i < text.size(); )
     {
         const std::string part { Cut(text.substr(i), 42) };
-        out += (out.empty() ? "" : "\r\n ") + std::string("=?utf-8?B?") + EncodeBase64(part, 0) + "?=";
+        out += (out.empty() ? "" : "\r\n ") + std::string("=?utf-8?B?") + CZBase64::Encode(part) + "?=";
         i += std::max<size_t>(1, part.size());
     }
 
@@ -298,14 +231,14 @@ std::vector<Address> ParseAddresses(const std::string &text) noexcept
     int comments { 0 };
     const auto finish { [&]{
         Address a;
-        a.name = Trim(DecodeWords(Trim(name)));
-        a.email = Trim(email);
+        a.name = CZStringUtils::Trim(DecodeWords(CZStringUtils::Trim(name)));
+        a.email = CZStringUtils::Trim(email);
 
         // Only an address
         if (!hadAddress)
         {
             a.email = a.name;
-            a.name = Trim(DecodeWords(Trim(comment)));
+            a.name = CZStringUtils::Trim(DecodeWords(CZStringUtils::Trim(comment)));
         }
 
         // 'ana@example.com' <ana@example.com>
@@ -399,12 +332,12 @@ static Headers ParseHeaders(std::string_view source, size_t &body) noexcept
 
         if ((line[0] == ' ' || line[0] == '\t') && !out.empty())
         {
-            out.back().second += ' ' + Trim(line);
+            out.back().second += ' ' + CZStringUtils::Trim(line);
             continue;
         }
 
         if (const auto colon { line.find(':') }; colon != std::string_view::npos && colon > 0)
-            out.emplace_back(Lower(Trim(line.substr(0, colon))), Trim(line.substr(colon + 1)));
+            out.emplace_back(CZStringUtils::Lower(CZStringUtils::Trim(line.substr(0, colon))), CZStringUtils::Trim(line.substr(colon + 1)));
     }
 
     body = i;
@@ -429,7 +362,7 @@ struct Parameters
     explicit Parameters(const std::string &text) noexcept
     {
         size_t i { text.find(';') };
-        value = Lower(Trim(std::string_view(text).substr(0, i)));
+        value = CZStringUtils::Lower(CZStringUtils::Trim(std::string_view(text).substr(0, i)));
         std::map<std::string, std::string> pieces; // "name*0*": in order, for long ones
 
         while (i != std::string::npos && i < text.size())
@@ -439,7 +372,7 @@ struct Parameters
             if (eq == std::string::npos)
                 break;
 
-            const std::string name { Lower(Trim(std::string_view(text).substr(i, eq - i))) };
+            const std::string name { CZStringUtils::Lower(CZStringUtils::Trim(std::string_view(text).substr(i, eq - i))) };
             std::string v;
             i = eq + 1;
 
@@ -459,7 +392,7 @@ struct Parameters
             else
             {
                 const size_t end { text.find(';', i) };
-                v = Trim(std::string_view(text).substr(i, end == std::string::npos ? end : end - i));
+                v = CZStringUtils::Trim(std::string_view(text).substr(i, end == std::string::npos ? end : end - i));
                 i = end;
             }
 
@@ -583,8 +516,8 @@ static void ParsePart(std::string_view source, Contents &out, int depth) noexcep
         return;
     }
 
-    const std::string encoding { Lower(Trim(Get(headers, "content-transfer-encoding"))) };
-    std::string data { encoding == "base64" ? DecodeBase64(body) : encoding == "quoted-printable" ? DecodeQuotedPrintable(body) : std::string(body) };
+    const std::string encoding { CZStringUtils::Lower(CZStringUtils::Trim(Get(headers, "content-transfer-encoding"))) };
+    std::string data { encoding == "base64" ? CZBase64::Decode(body) : encoding == "quoted-printable" ? DecodeQuotedPrintable(body) : std::string(body) };
     std::string name { disposition.get("filename") };
 
     if (name.empty())
@@ -599,11 +532,11 @@ static void ParsePart(std::string_view source, Contents &out, int depth) noexcep
         data = ToUtf8(data, type.get("charset"));
         std::erase(data, '\r');
 
-        if (plain && Lower(type.get("format")) == "flowed")
+        if (plain && CZStringUtils::Lower(type.get("format")) == "flowed")
         {
             // Lines ended with a space go on in the next one
             std::string joined;
-            const bool remove { Lower(type.get("delsp")) == "yes" };
+            const bool remove { CZStringUtils::Lower(type.get("delsp")) == "yes" };
             size_t i { 0 };
 
             while (i < data.size())
@@ -673,7 +606,7 @@ static void ParsePart(std::string_view source, Contents &out, int depth) noexcep
         name = (file.type.starts_with("image/") ? "Image." : file.type == "text/calendar" ? "Invitation." : "Attachment.") +
                (file.type == "image/jpeg" ? "jpg" : file.type == "text/calendar" ? "ics" : file.type == "text/plain" ? "txt" : file.type.substr(file.type.find('/') + 1));
 
-    const std::string id { Trim(Get(headers, "content-id")) };
+    const std::string id { CZStringUtils::Trim(Get(headers, "content-id")) };
     file.id = id.size() > 1 && id[0] == '<' ? id.substr(1, id.find('>') - 1) : id;
     file.name = std::move(name);
     file.data = std::move(data);
@@ -684,7 +617,7 @@ static void ParsePart(std::string_view source, Contents &out, int depth) noexcep
 std::string Mail::Header(std::string_view source, std::string_view name) noexcept
 {
     size_t body { 0 };
-    return Get(ParseHeaders(source, body), Lower(name));
+    return Get(ParseHeaders(source, body), CZStringUtils::Lower(name));
 }
 
 /// The ids in @p text ("<a@b> <c@d>"), without "<>".
@@ -699,7 +632,7 @@ static std::vector<std::string> Ids(const std::string &text) noexcept
         if (end == std::string::npos)
             break;
 
-        std::string id { Trim(std::string_view(text).substr(i + 1, end - i - 1)) };
+        std::string id { CZStringUtils::Trim(std::string_view(text).substr(i + 1, end - i - 1)) };
         std::erase(id, ' ');
 
         if (!id.empty())
@@ -723,7 +656,7 @@ Mail Mail::Parse(std::string_view source, bool headersOnly) noexcept
     out.cc = ParseAddresses(Get(headers, "cc"));
     out.bcc = ParseAddresses(Get(headers, "bcc"));
     out.replyTo = ParseAddresses(Get(headers, "reply-to"));
-    out.subject = Trim(DecodeWords(Get(headers, "subject")));
+    out.subject = CZStringUtils::Trim(DecodeWords(Get(headers, "subject")));
     out.date = ParseDate(Get(headers, "date"));
 
     if (const auto ids { Ids(Get(headers, "message-id")) }; !ids.empty())
@@ -859,7 +792,7 @@ const auto part { [](const char *type, const std::string &text){
         if (type == "message/rfc822")
             return out + "\r\n" + a.data + (a.data.ends_with('\n') ? "" : "\r\n");
 
-        return out + "Content-Transfer-Encoding: base64\r\n\r\n" + EncodeBase64(a.data) + "\r\n";
+        return out + "Content-Transfer-Encoding: base64\r\n\r\n" + CZBase64::Encode(a.data, CZBase64::Standard, 76) + "\r\n";
     } };
 
     const auto together { [](const char *type, const std::vector<std::string> &parts){
@@ -919,13 +852,13 @@ std::string TypeOf(const std::string &name) noexcept
         { "eml", "message/rfc822" } };
 
     const auto dot { name.rfind('.') };
-    const auto it { dot == std::string::npos ? types.end() : types.find(Lower(name.substr(dot + 1))) };
+    const auto it { dot == std::string::npos ? types.end() : types.find(CZStringUtils::Lower(name.substr(dot + 1))) };
     return it == types.end() ? "application/octet-stream" : it->second;
 }
 
 std::string BareSubject(const std::string &subject) noexcept
 {
-    std::string s { Trim(subject) };
+    std::string s { CZStringUtils::Trim(subject) };
 
     for (bool any { true }; any; )
     {
@@ -934,7 +867,7 @@ std::string BareSubject(const std::string &subject) noexcept
         for (const char *prefix : { "re:", "fwd:", "fw:", "rv:", "aw:", "wg:", "tr:", "res:", "enc:" })
             if (StartsWithNoCase(s, prefix))
             {
-                s = Trim(std::string_view(s).substr(std::strlen(prefix)));
+                s = CZStringUtils::Trim(std::string_view(s).substr(std::strlen(prefix)));
                 any = true;
             }
     }
@@ -944,7 +877,7 @@ std::string BareSubject(const std::string &subject) noexcept
 
 std::string Prefixed(const std::string &prefix, const std::string &subject) noexcept
 {
-    return StartsWithNoCase(subject, Trim(prefix)) ? subject : prefix + subject;
+    return StartsWithNoCase(subject, CZStringUtils::Trim(prefix)) ? subject : prefix + subject;
 }
 
 // Where a forwarded message's body starts (see WithForwarded())
@@ -952,7 +885,7 @@ static constexpr std::string_view ForwardedMark { "<div data-cz-forwarded" };
 
 std::string WithForwarded(const std::string &written, const std::string &forwarded) noexcept
 {
-    const std::string lower { Lower(forwarded) };
+    const std::string lower { CZStringUtils::Lower(forwarded) };
     const size_t body { lower.find("<body") };
     std::string styles, attributes, inner;
 
@@ -985,19 +918,19 @@ std::string WithForwarded(const std::string &written, const std::string &forward
         inner = head == std::string::npos ? forwarded : forwarded.substr(head + 7);
 
         for (const std::string_view tag : { "</html>", "<html>" })
-            if (const size_t at { Lower(inner).find(tag) }; at != std::string::npos)
+            if (const size_t at { CZStringUtils::Lower(inner).find(tag) }; at != std::string::npos)
                 inner.erase(at, tag.size());
     }
 
     std::string out { written };
-    const std::string writtenLower { Lower(out) };
+    const std::string writtenLower { CZStringUtils::Lower(out) };
 
     if (const size_t end { writtenLower.rfind("</body") }; end != std::string::npos)
         out.erase(end);
 
     out += std::string(ForwardedMark) + attributes + ">\n" + inner + "\n</div>\n</body></html>\n";
 
-    if (const size_t head { Lower(out).find("</head>") }; head != std::string::npos)
+    if (const size_t head { CZStringUtils::Lower(out).find("</head>") }; head != std::string::npos)
         out.insert(head, styles);
     else
         out.insert(0, "<html><head>" + styles + "</head>");
@@ -1012,7 +945,7 @@ bool SplitForwarded(const std::string &html, std::string &written, std::string &
     if (at == std::string::npos)
         return false;
 
-    const std::string lower { Lower(html) };
+    const std::string lower { CZStringUtils::Lower(html) };
     const size_t headOpen { lower.find("<head") }, headClose { lower.find("</head>") };
     const std::string head { headOpen != std::string::npos && headClose != std::string::npos && headClose < at ? html.substr(headOpen, headClose + 7 - headOpen) : "" };
     const size_t end { lower.rfind("</body") };

@@ -8,6 +8,7 @@
 #include <CZ/Core/Events/CZPointerButtonEvent.h>
 #include <CZ/skia/core/SkFontMgr.h>
 #include <CZ/skia/core/SkString.h>
+#include <CZ/Core/Utils/CZStringUtils.h>
 #include <algorithm>
 #include <cmath>
 
@@ -50,7 +51,7 @@ static const std::vector<std::string> &Fonts() noexcept
             return false;
         });
 
-        std::sort(out.begin(), out.end(), [](const std::string &a, const std::string &b){ return Fold(a) < Fold(b); });
+        std::sort(out.begin(), out.end(), [](const std::string &a, const std::string &b){ return CZStringUtils::Fold(a) < CZStringUtils::Fold(b); });
         out.insert(out.begin(), "");
         return out;
     }() };
@@ -179,7 +180,7 @@ void FormatBar::update() noexcept
     // Others' fonts and sizes are listed too while they're the ones in use
     const auto name { [](const std::string &f){ return f.empty() ? std::string("Default Font") : f.substr(0, f.find(',')); } };
     std::vector<std::string> fonts { Fonts() };
-    auto font { std::find_if(fonts.begin(), fonts.end(), [&](const std::string &f){ return f == style.family || (!style.family.empty() && Lower(name(f)) == Lower(name(style.family))); }) };
+    auto font { std::find_if(fonts.begin(), fonts.end(), [&](const std::string &f){ return f == style.family || (!style.family.empty() && CZStringUtils::Lower(name(f)) == CZStringUtils::Lower(name(style.family))); }) };
 
     if (font == fonts.end())
         font = fonts.insert(fonts.begin() + 1, style.family);

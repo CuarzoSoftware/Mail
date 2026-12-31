@@ -1,4 +1,6 @@
 #include <Model/Files.h>
+#include <CZ/Core/Utils/CZPaths.h>
+#include <CZ/Core/Utils/CZStringUtils.h>
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -7,6 +9,7 @@
 #include <sstream>
 #include <unistd.h>
 
+using namespace CZ;
 namespace fs = std::filesystem;
 
 namespace ML
@@ -48,7 +51,7 @@ static std::vector<Address> ParseAddressesField(const std::string &field) noexce
     if (field.empty())
         return out;
 
-    const auto parts { Split(Unescape(field), '\n') };
+    const auto parts { CZStringUtils::Split(Unescape(field), '\n') };
 
     for (size_t i = 0; i + 1 < parts.size(); i += 2)
         out.push_back({ parts[i], parts[i + 1] });
@@ -60,11 +63,7 @@ static std::vector<Address> ParseAddressesField(const std::string &field) noexce
 
 fs::path Files::Dir() noexcept
 {
-    if (const char *data { getenv("XDG_DATA_HOME") }; data && data[0] == '/')
-        return fs::path(data) / "cz-mail";
-
-    const char *home { getenv("HOME") };
-    return fs::path(home ? home : "/") / ".local/share/cz-mail";
+    return CZPaths::Data() / "cz-mail";
 }
 
 fs::path Files::AccountsDir() noexcept { return Dir() / "accounts"; }
@@ -94,7 +93,7 @@ std::vector<Mailbox> Files::mailboxes() const noexcept
 
     for (std::string line; std::getline(in, line); )
     {
-        const auto f { Split(line, '\t') };
+        const auto f { CZStringUtils::Split(line, '\t') };
 
         if (f.size() < 13)
             continue;
@@ -152,7 +151,7 @@ std::vector<Message> Files::index(const std::string &box) const noexcept
     for (size_t i = 0; i < text.size(); )
     {
         const size_t end { std::min(text.find('\n', i), text.size()) };
-        const auto f { Split(std::string_view(text).substr(i, end - i), '\t') };
+        const auto f { CZStringUtils::Split(std::string_view(text).substr(i, end - i), '\t') };
         i = end + 1;
 
         if (f.size() < 15)
@@ -175,7 +174,7 @@ std::vector<Message> Files::index(const std::string &box) const noexcept
         m.preview = Unescape(f[12]);
 
         if (!f[13].empty())
-            m.references = Split(Unescape(f[13]), ' ');
+            m.references = CZStringUtils::Split(Unescape(f[13]), ' ');
 
         m.uidl = Unescape(f[14]);
 
@@ -220,7 +219,7 @@ std::vector<std::pair<Ref, Ref>> Files::moved() const noexcept
     std::istringstream in { ReadFile(m_dir / "moved") };
 
     for (std::string line; std::getline(in, line); )
-        if (const auto f { Split(line, '\t') }; f.size() >= 4)
+        if (const auto f { CZStringUtils::Split(line, '\t') }; f.size() >= 4)
             out.push_back({ { Unescape(f[0]), uint32_t(strtoul(f[1].c_str(), nullptr, 10)) }, { Unescape(f[2]), uint32_t(strtoul(f[3].c_str(), nullptr, 10)) } });
 
     return out;
@@ -403,7 +402,7 @@ std::vector<std::vector<std::string>> Files::takeRequests() const noexcept
     {
         std::vector<std::string> words;
 
-        for (const std::string &word : Split(ReadFile(path), '\n'))
+        for (const std::string &word : CZStringUtils::Split(ReadFile(path), '\n'))
             if (!word.empty())
                 words.push_back(Unescape(word));
 
@@ -418,7 +417,7 @@ std::vector<std::vector<std::string>> Files::takeRequests() const noexcept
 
 std::string Files::problem() const noexcept
 {
-    return Trim(ReadFile(m_dir / "state"));
+    return CZStringUtils::Trim(ReadFile(m_dir / "state"));
 }
 
 void Files::setProblem(const std::string &text) const noexcept
@@ -437,7 +436,7 @@ std::vector<std::string> Files::takeNotices() const noexcept
     std::vector<std::string> out;
     std::error_code ec;
 
-    for (const std::string &line : Split(ReadFile(m_dir / "notices"), '\n'))
+    for (const std::string &line : CZStringUtils::Split(ReadFile(m_dir / "notices"), '\n'))
         if (!line.empty())
             out.push_back(Unescape(line));
 
@@ -451,8 +450,8 @@ std::vector<std::string> Files::takeNotices() const noexcept
 
 fs::path SyncingDir() noexcept
 {
-    const char *runtime { getenv("XDG_RUNTIME_DIR") };
-    return runtime && runtime[0] == '/' ? fs::path(runtime) / "cz-mail" : fs::path();
+    const fs::path runtime { CZPaths::Runtime() };
+    return runtime.empty() ? runtime : runtime / "cz-mail";
 }
 
 void SetSyncing(const std::string &account, bool syncing) noexcept
@@ -481,7 +480,7 @@ std::vector<std::string> SyncingAccounts() noexcept
         const std::string name { it->path().filename().string() };
 
         // The task may be gone without telling
-        if (!name.starts_with('.') && fs::exists("/proc/" + Trim(ReadFile(it->path())), ec))
+        if (!name.starts_with('.') && fs::exists("/proc/" + CZStringUtils::Trim(ReadFile(it->path())), ec))
             out.push_back(DecodeFile(name));
     }
 

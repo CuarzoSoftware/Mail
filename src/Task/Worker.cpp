@@ -1,5 +1,6 @@
 #include <Task/Worker.h>
 #include <CZ/Services/SVSMTP.h>
+#include <CZ/Core/Utils/CZStringUtils.h>
 #include <algorithm>
 #include <cerrno>
 #include <poll.h>
@@ -28,7 +29,7 @@ static uint32_t LimitOf(const Mailbox &m) noexcept
 /// The server's answer has a code (RFC 5530) that says trying again is useless.
 static bool ForGood(const std::string &answer) noexcept
 {
-    const std::string lower { Lower(answer) };
+    const std::string lower { CZStringUtils::Lower(answer) };
 
     for (const char *code : { "[alreadyexists]", "[cannot]", "[noperm]", "[overquota]" })
         if (lower.starts_with(code))
@@ -59,7 +60,7 @@ static uint32_t FlagsOf(const std::vector<std::string> &names) noexcept
     for (const std::string &name : names)
         for (const auto &[flag, text] : { std::pair { Flag::Seen, "\\seen" }, { Flag::Flagged, "\\flagged" }, { Flag::Answered, "\\answered" }, { Flag::Draft, "\\draft" },
                                           { Flag::Forwarded, "$forwarded" }, { Flag::Junk, "$junk" }, { Flag::NotJunk, "$notjunk" } })
-            if (Lower(name) == text)
+            if (CZStringUtils::Lower(name) == text)
                 flags |= flag;
 
     return flags;
@@ -1332,7 +1333,7 @@ bool Worker::syncPOP() noexcept
     const fs::path seenPath { m_files.dir() / "seen" }, eraseDir { m_files.dir() / "erase" };
     const bool first { !fs::exists(seenPath, ec) };
 
-    for (const std::string &line : Split(ReadFile(seenPath), '\n'))
+    for (const std::string &line : CZStringUtils::Split(ReadFile(seenPath), '\n'))
         if (!line.empty())
             seen.insert(Unescape(line));
 

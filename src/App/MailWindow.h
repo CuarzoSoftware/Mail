@@ -17,6 +17,7 @@
 #include <CZ/AK/Nodes/AKWindowButtonGroup.h>
 #include <CZ/Marco/MFileChooser.h>
 #include <CZ/Marco/Nodes/MSidebar.h>
+#include <CZ/Marco/Nodes/MDragBadge.h>
 #include <functional>
 #include <map>
 #include <set>
@@ -149,8 +150,7 @@ private:
     MessageViewer m_viewer { &m_right };
     CZ::AKResizeHandle m_columnHandle { m_column, &m_right };
 
-    CZ::AKRoundSolidColor m_drag { 0, CZ::CZBorderRadius::Make(9), this }; // What's dragged, beside the pointer
-    CZ::AKText m_dragText { "", &m_drag };
+    CZ::MDragBadge m_drag { this };
 
     /* Commands and menus */
 

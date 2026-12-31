@@ -1,11 +1,13 @@
 #include <Model/Rich.h>
 #include <Model/Text.h>
+#include <CZ/Core/Utils/CZStringUtils.h>
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <map>
 #include <optional>
+using namespace CZ;
 
 namespace ML
 {
@@ -228,7 +230,7 @@ std::string Rich::html() const noexcept
 /// The value of an attribute of a tag, as it's in it.
 static std::string Attribute(std::string_view tag, std::string_view name) noexcept
 {
-    const std::string lower { Lower(tag) };
+    const std::string lower { CZStringUtils::Lower(tag) };
 
     for (size_t i = lower.find(name); i != std::string::npos; i = lower.find(name, i + 1))
     {
@@ -281,7 +283,7 @@ static std::string Attribute(std::string_view tag, std::string_view name) noexce
 /// A color ("#rrggbb", "#rgb", "rgb(…)", some names). 0: not known, or one that's like no color (blacks, whites).
 static uint32_t ColorOf(const std::string &value) noexcept
 {
-    const std::string v { Lower(Trim(value)) };
+    const std::string v { CZStringUtils::Lower(CZStringUtils::Trim(value)) };
     static const std::map<std::string, uint32_t> names {
         { "red", 0xFF0000 }, { "blue", 0x0000FF }, { "green", 0x008000 }, { "orange", 0xFFA500 }, { "purple", 0x800080 }, { "gray", 0x808080 }, { "grey", 0x808080 },
         { "navy", 0x000080 }, { "teal", 0x008080 }, { "maroon", 0x800000 }, { "yellow", 0xFFFF00 }, { "pink", 0xFFC0CB }, { "brown", 0xA52A2A } };
@@ -322,14 +324,14 @@ static float SizeOf(const std::string &value) noexcept
     if (!(n > 0.f))
         return 0.f;
 
-    const std::string unit { Lower(Trim(end)) };
+    const std::string unit { CZStringUtils::Lower(CZStringUtils::Trim(end)) };
     const float px { unit.starts_with("pt") ? n * 4.f / 3.f : unit.starts_with("em") || unit.starts_with("rem") ? n * 13.f : unit.starts_with("%") ? n * 0.13f : unit.empty() || unit.starts_with("px") ? n : 0.f };
     return px > 0.f ? std::clamp(std::round(px), 6.f, 200.f) : 0.f;
 }
 
 static std::optional<Rich::Align> AlignOf(const std::string &value) noexcept
 {
-    const std::string v { Lower(Trim(value)) };
+    const std::string v { CZStringUtils::Lower(CZStringUtils::Trim(value)) };
     return v == "center" ? std::optional(Rich::Align::Center) : v == "right" || v == "end" ? std::optional(Rich::Align::Right) :
            v == "justify" ? std::optional(Rich::Align::Justify) : v == "left" || v == "start" ? std::optional(Rich::Align::Left) : std::nullopt;
 }
@@ -338,11 +340,11 @@ static std::string FamilyOf(const std::string &value) noexcept
 {
     std::string out;
 
-    for (std::string name : Split(value, ','))
+    for (std::string name : CZStringUtils::Split(value, ','))
     {
         std::erase_if(name, [](char c){ return c == '"' || c == '\'' || c == ';' || c == '<' || c == '>'; });
-        name = Trim(name);
-        const std::string lower { Lower(name) };
+        name = CZStringUtils::Trim(name);
+        const std::string lower { CZStringUtils::Lower(name) };
 
         // The reader's
         if (out.empty() && (lower.empty() || lower == "inherit" || lower == "initial" || lower.starts_with("-apple-system") || lower == "system-ui" || lower == "sans-serif"))
@@ -486,7 +488,7 @@ Rich Rich::FromHtml(std::string_view html) noexcept
         }
 
         // Blanks alone aren't a line (layouts are full of them)
-        if (!some.empty() && !(line.runs.empty() && !item && Trim(some).empty() && !o.pre))
+        if (!some.empty() && !(line.runs.empty() && !item && CZStringUtils::Trim(some).empty() && !o.pre))
             put(some, o.style);
 
         // Between two of them: of the first one
@@ -527,13 +529,13 @@ Rich Rich::FromHtml(std::string_view html) noexcept
                 put("————————", {});
                 end();
             }
-            else if (const std::string src { Trim(Attribute(whole, "src")) }; StartsWithNoCase(src, "cid:"))
+            else if (const std::string src { CZStringUtils::Trim(Attribute(whole, "src")) }; StartsWithNoCase(src, "cid:"))
             {
                 Style style;
                 style.picture = DecodeFile(std::string_view(src).substr(4));
 
                 // Not "50%"
-                if (const std::string width { Trim(Attribute(whole, "width")) }; !width.empty() && width.size() <= 4 && std::all_of(width.begin(), width.end(), [](char c){ return c >= '0' && c <= '9'; }))
+                if (const std::string width { CZStringUtils::Trim(Attribute(whole, "width")) }; !width.empty() && width.size() <= 4 && std::all_of(width.begin(), width.end(), [](char c){ return c >= '0' && c <= '9'; }))
                     style.width = atoi(width.c_str());
 
                 if (space && !line.runs.empty())
@@ -614,7 +616,7 @@ Rich Rich::FromHtml(std::string_view html) noexcept
         }
         else if (tag == "a")
         {
-            const std::string link { Trim(Attribute(whole, "href")) };
+            const std::string link { CZStringUtils::Trim(Attribute(whole, "href")) };
 
             if (StartsWithNoCase(link, "http://") || StartsWithNoCase(link, "https://") || StartsWithNoCase(link, "mailto:"))
                 o.style.link = link;
@@ -653,7 +655,7 @@ Rich Rich::FromHtml(std::string_view html) noexcept
         }
         else if (tag == "blockquote")
         {
-            if (Lower(Attribute(whole, "type")) == "cite" || Lower(Attribute(whole, "class")).find("quote") != std::string::npos)
+            if (CZStringUtils::Lower(Attribute(whole, "type")) == "cite" || CZStringUtils::Lower(Attribute(whole, "class")).find("quote") != std::string::npos)
                 o.quote = uint8_t(std::min(o.quote + 1, int(MaxLevel)));
             else
                 o.indent = uint8_t(std::min(o.indent + 1, int(MaxLevel)));
@@ -662,14 +664,14 @@ Rich Rich::FromHtml(std::string_view html) noexcept
         if (const auto align { AlignOf(Attribute(whole, "align")) }; align && block && tag != "table")
             o.align = *align;
 
-        for (const std::string &rule : Split(Attribute(whole, "style"), ';'))
+        for (const std::string &rule : CZStringUtils::Split(Attribute(whole, "style"), ';'))
         {
             const size_t colon { rule.find(':') };
 
             if (colon == std::string::npos)
                 continue;
 
-            const std::string key { Lower(Trim(std::string_view(rule).substr(0, colon))) }, value { Trim(std::string_view(rule).substr(colon + 1)) }, lower { Lower(value) };
+            const std::string key { CZStringUtils::Lower(CZStringUtils::Trim(std::string_view(rule).substr(0, colon))) }, value { CZStringUtils::Trim(std::string_view(rule).substr(colon + 1)) }, lower { CZStringUtils::Lower(value) };
 
             if (key == "font-weight")
                 o.style.bold = lower.starts_with("bold") || atoi(lower.c_str()) >= 600;

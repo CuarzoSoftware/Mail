@@ -1,96 +1,31 @@
 #include <Model/Text.h>
 #include <CZ/Core/CZDate.h>
+#include <CZ/Core/Utils/CZStringUtils.h>
+#include <CZ/Core/Utils/CZFileUtils.h>
 #include <algorithm>
-#include <atomic>
 #include <cerrno>
 #include <charconv>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <ctime>
-#include <fstream>
 #include <map>
-#include <sstream>
-#include <fcntl.h>
 #include <iconv.h>
-#include <unistd.h>
 
+using namespace CZ;
 namespace fs = std::filesystem;
 
 namespace ML
 {
-
-std::string Trim(std::string_view s) noexcept
-{
-    const auto from { s.find_first_not_of(" \t\r\n") };
-    return from == std::string_view::npos ? std::string() : std::string(s.substr(from, s.find_last_not_of(" \t\r\n") - from + 1));
-}
-
-std::string Lower(std::string_view s) noexcept
-{
-    std::string out { s };
-
-    for (char &c : out)
-        if (c >= 'A' && c <= 'Z')
-            c += 'a' - 'A';
-
-    return out;
-}
 
 bool StartsWithNoCase(std::string_view s, std::string_view prefix) noexcept
 {
     return s.size() >= prefix.size() && strncasecmp(s.data(), prefix.data(), prefix.size()) == 0;
 }
 
-std::string Fold(std::string_view s) noexcept
-{
-    // U+00C0 to U+017F, without their accents
-    static constexpr std::string_view plain {
-        "aaaaaaaceeeeiiiidnooooo*ouuuuytsaaaaaaaceeeeiiiidnooooo/ouuuuyty"
-        "aaaaaaccccccccddddeeeeeeeeeegggggggghhhhiiiiiiiiiiiijjkkklllllll"
-        "lllnnnnnnnnnoooooooorrrrrrssssssssttttttuuuuuuuuuuuuwwyyyzzzzzzs" };
-    static_assert(plain.size() == 0x180 - 0xC0);
-
-    std::string out;
-    out.reserve(s.size());
-
-    for (size_t i = 0; i < s.size(); i++)
-    {
-        const uint8_t c { uint8_t(s[i]) };
-
-        if (c < 0x80)
-            out += char(c >= 'A' && c <= 'Z' ? c + 32 : c);
-        else if (c >= 0xC3 && c <= 0xC5 && i + 1 < s.size())
-            out += plain[(uint32_t(c & 0x1F) << 6 | (uint8_t(s[++i]) & 0x3F)) - 0xC0];
-        else if ((c == 0xCC || (c == 0xCD && i + 1 < s.size() && uint8_t(s[i + 1]) < 0xB0)) && i + 1 < s.size())
-            i++; // An accent on its own, after its letter
-        else
-            out += char(c);
-    }
-
-    return out;
-}
-
 std::string Count(size_t n, const char *one, const char *many) noexcept
 {
     return std::to_string(n) + " " + (n == 1 ? one : many);
-}
-
-std::string SizeText(uint64_t bytes) noexcept
-{
-    char text[32];
-
-    if (bytes < 1000)
-        return Count(bytes, "byte", "bytes");
-
-    if (bytes < 1000000)
-        snprintf(text, sizeof(text), "%.0f KB", double(bytes) / 1e3);
-    else if (bytes < 1000000000)
-        snprintf(text, sizeof(text), "%.1f MB", double(bytes) / 1e6);
-    else
-        snprintf(text, sizeof(text), "%.1f GB", double(bytes) / 1e9);
-
-    return text;
 }
 
 /* ------------------------------------------- Dates ------------------------------------------- */
@@ -110,7 +45,7 @@ static tm Local(Time t) noexcept
 
 static std::string ClockText(const tm &t) noexcept
 {
-    return CZ::CZDate::FormatTime(t.tm_hour * 60 + t.tm_min);
+    return CZDate::FormatTime(t.tm_hour * 60 + t.tm_min);
 }
 
 std::string ShortDate(Time t, Time now) noexcept
@@ -137,7 +72,7 @@ std::string ShortDate(Time t, Time now) noexcept
 std::string LongDate(Time t) noexcept
 {
     const tm a { Local(t) };
-    return std::string(CZ::CZDate::MonthName(a.tm_mon + 1)) + " " + std::to_string(a.tm_mday) + ", " + std::to_string(a.tm_year + 1900) + " at " + ClockText(a);
+    return std::string(CZDate::MonthName(a.tm_mon + 1)) + " " + std::to_string(a.tm_mday) + ", " + std::to_string(a.tm_year + 1900) + " at " + ClockText(a);
 }
 
 Time ParseDate(const std::string &text) noexcept
@@ -170,7 +105,7 @@ Time ParseDate(const std::string &text) noexcept
     t.tm_mon = -1;
 
     for (int i = 0; i < 12; i++)
-        if (strncasecmp(month, CZ::CZDate::MonthName(i + 1), 3) == 0)
+        if (strncasecmp(month, CZDate::MonthName(i + 1), 3) == 0)
             t.tm_mon = i;
 
     if (t.tm_mon < 0 || day < 1 || day > 31)
@@ -203,7 +138,7 @@ std::string MessageDate(Time t) noexcept
     const tm a { Local(t) };
     char text[64];
     const long offset { a.tm_gmtoff / 60 };
-    snprintf(text, sizeof(text), "%s, %d %.3s %d %02d:%02d:%02d %c%02ld%02ld", CZ::CZDate::WeekDayShort(a.tm_wday), a.tm_mday, CZ::CZDate::MonthShort(a.tm_mon + 1), a.tm_year + 1900,
+    snprintf(text, sizeof(text), "%s, %d %.3s %d %02d:%02d:%02d %c%02ld%02ld", CZDate::WeekDayShort(a.tm_wday), a.tm_mday, CZDate::MonthShort(a.tm_mon + 1), a.tm_year + 1900,
              a.tm_hour, a.tm_min, a.tm_sec, offset < 0 ? '-' : '+', std::abs(offset) / 60, std::abs(offset) % 60);
     return text;
 }
@@ -229,53 +164,20 @@ std::string Utf8(uint32_t p) noexcept
     return out;
 }
 
-/// The length of the character at @p i of @p s, 0 if it isn't valid UTF-8.
-static size_t CharacterAt(std::string_view s, size_t i) noexcept
-{
-    const uint8_t c { uint8_t(s[i]) };
-
-    if (c < 0x80)
-        return 1;
-
-    const size_t n { c >= 0xF0 && c < 0xF5 ? 4u : c >= 0xE0 && c < 0xF0 ? 3u : c >= 0xC2 && c < 0xE0 ? 2u : 0u };
-
-    if (n == 0 || i + n > s.size())
-        return 0;
-
-    for (size_t k = 1; k < n; k++)
-        if ((uint8_t(s[i + k]) & 0xC0) != 0x80)
-            return 0;
-
-    // Too long, surrogates, too big
-    const uint8_t second { uint8_t(s[i + 1]) };
-    return (c == 0xE0 && second < 0xA0) || (c == 0xED && second >= 0xA0) || (c == 0xF0 && second < 0x90) || (c == 0xF4 && second >= 0x90) ? 0 : n;
-}
-
-static bool ValidUtf8(std::string_view s) noexcept
-{
-    for (size_t i = 0; i < s.size(); )
-        if (const size_t n { CharacterAt(s, i) })
-            i += n;
-        else
-            return false;
-
-    return true;
-}
-
 std::string ToUtf8(std::string_view text, const std::string &charset) noexcept
 {
-    std::string from { Lower(Trim(charset)) };
+    std::string from { CZStringUtils::Lower(CZStringUtils::Trim(charset)) };
 
     if (from.empty() || from == "utf-8" || from == "utf8" || from == "us-ascii" || from == "ascii" || from == "unknown-8bit")
     {
-        if (ValidUtf8(text))
+        if (CZStringUtils::IsUtf8(text))
             return std::string(text);
 
         // Not said, or not true: what most old programs write, unless it's nearly all UTF-8
         size_t wrong { 0 }, right { 0 };
 
         for (size_t i = 0; i < text.size(); )
-            if (const size_t n { CharacterAt(text, i) })
+            if (const size_t n { CZStringUtils::Utf8Length(text, i) })
             {
                 right += n > 1;
                 i += n;
@@ -291,7 +193,7 @@ std::string ToUtf8(std::string_view text, const std::string &charset) noexcept
             std::string out;
 
             for (size_t i = 0; i < text.size(); )
-                if (const size_t n { CharacterAt(text, i) })
+                if (const size_t n { CZStringUtils::Utf8Length(text, i) })
                 {
                     out.append(text.substr(i, n));
                     i += n;
@@ -470,7 +372,7 @@ void ForEachTag(std::string_view html, const std::function<void(std::string_view
             nameEnd++;
 
         i = end + 1;
-        tag(Lower(html.substr(open + 1, nameEnd - open - 1)), html.substr(open, i - open));
+        tag(CZStringUtils::Lower(html.substr(open + 1, nameEnd - open - 1)), html.substr(open, i - open));
     }
 }
 
@@ -613,7 +515,7 @@ std::string HtmlToText(std::string_view html) noexcept
         }
     });
 
-    return Trim(out);
+    return CZStringUtils::Trim(out);
 }
 
 /// Where the link that starts at @p i ends.
@@ -754,7 +656,7 @@ std::string Preview(const std::string &text, size_t bytes) noexcept
 
     for (std::string line; out.size() < bytes && std::getline(lines, line); )
     {
-        line = Trim(line);
+        line = CZStringUtils::Trim(line);
 
         // Quoted, or who is
         if (line.empty() || line[0] == '>' || (StartsWithNoCase(line, "on ") && line.ends_with("wrote:")) || line.starts_with("————"))
@@ -862,7 +764,7 @@ std::string TameHtml(std::string_view html) noexcept
 
 bool HasColors(const std::string &html) noexcept
 {
-    const std::string lower { Lower(html) };
+    const std::string lower { CZStringUtils::Lower(html) };
 
     for (const char *mark : { "bgcolor", "background", "<font color", " color=" })
         if (lower.find(mark) != std::string::npos)
@@ -871,7 +773,7 @@ bool HasColors(const std::string &html) noexcept
     // "color:" of anything but black, what some apps write everywhere
     for (size_t i = lower.find("color:"); i != std::string::npos; i = lower.find("color:", i + 6))
     {
-        const std::string value { Trim(std::string_view(lower).substr(i + 6, 20)) };
+        const std::string value { CZStringUtils::Trim(std::string_view(lower).substr(i + 6, 20)) };
 
         if (i > 0 && lower[i - 1] == '-')
             continue;
@@ -891,7 +793,7 @@ bool KnowsDark(const std::string &html) noexcept
         if (found || tag != "meta")
             return;
 
-        const std::string lower { Lower(whole) };
+        const std::string lower { CZStringUtils::Lower(whole) };
         found = lower.find("color-scheme") != std::string::npos && lower.find("dark") != std::string::npos;
     });
     return found;
@@ -901,7 +803,7 @@ bool KnowsDark(const std::string &html) noexcept
 static std::string TameStyle(std::string_view css, bool dark) noexcept
 {
     static constexpr float Unit { 6.f }; // As if the window was 600 px tall
-    const std::string lower { Lower(css) };
+    const std::string lower { CZStringUtils::Lower(css) };
     std::string out;
     out.reserve(css.size());
 
@@ -964,7 +866,7 @@ std::string TameStyles(std::string_view html, bool dark) noexcept
             style = tag[0] != '/';
 
         // Only in its style: an address may have anything
-        const std::string lower { Lower(whole) };
+        const std::string lower { CZStringUtils::Lower(whole) };
         size_t at { lower.find("style=") };
 
         while (at != std::string::npos && at > 0 && !std::strchr(" \t\r\n\"'/", lower[at - 1]))
@@ -991,7 +893,7 @@ std::string TameStyles(std::string_view html, bool dark) noexcept
 
 std::string WithoutQuote(const std::string &html) noexcept
 {
-    const std::string lower { Lower(html) };
+    const std::string lower { CZStringUtils::Lower(html) };
     size_t at { std::string::npos };
 
     for (const char *mark : { "<div class=\"gmail_quote", "<blockquote type=\"cite\"", "<blockquote type=cite", "<blockquote class=\"gmail_quote\"", "<div id=\"divrplyfwdmsg\"", "<div id=\"appendonsend\"" })
@@ -1025,20 +927,20 @@ std::string WithoutQuote(const std::string &html) noexcept
     const size_t after { end >= html.size() ? html.size() : std::min(html.size(), html.find('>', end) == std::string::npos ? html.size() : html.find('>', end) + 1) };
 
     // Answered between its lines, or only a quote
-    if (!Trim(HtmlToText(std::string_view(html).substr(after))).empty() || Trim(HtmlToText(std::string_view(html).substr(0, at))).empty())
+    if (!CZStringUtils::Trim(HtmlToText(std::string_view(html).substr(after))).empty() || CZStringUtils::Trim(HtmlToText(std::string_view(html).substr(0, at))).empty())
         return html;
 
     // Nor the empty lines before it
-    std::string before { Trim(std::string_view(html).substr(0, at)) };
+    std::string before { CZStringUtils::Trim(std::string_view(html).substr(0, at)) };
 
     for (bool any { true }; any; )
     {
         any = false;
 
         for (const std::string_view end : { "<div><br></div>", "<div></div>", "<br>", "<br/>", "<br />", "&nbsp;" })
-            if (before.size() > end.size() && Lower(std::string_view(before).substr(before.size() - end.size())) == end)
+            if (before.size() > end.size() && CZStringUtils::Lower(std::string_view(before).substr(before.size() - end.size())) == end)
             {
-                before = Trim(std::string_view(before).substr(0, before.size() - end.size()));
+                before = CZStringUtils::Trim(std::string_view(before).substr(0, before.size() - end.size()));
                 any = true;
             }
     }
@@ -1048,47 +950,12 @@ std::string WithoutQuote(const std::string &html) noexcept
 
 bool WriteFile(const fs::path &path, const std::string &data) noexcept
 {
-    static std::atomic<unsigned> serial { 0 };
-    std::error_code ec;
-    fs::create_directories(path.parent_path(), ec);
-    const fs::path temp { path.parent_path() / (".tmp." + std::to_string(getpid()) + "." + std::to_string(serial++)) };
-    const int fd { open(temp.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600) };
-
-    if (fd < 0)
-        return false;
-
-    bool ok { true };
-
-    for (size_t done = 0; ok && done < data.size(); )
-    {
-        const ssize_t n { ::write(fd, data.data() + done, data.size() - done) };
-
-        if (n > 0)
-            done += size_t(n);
-        else if (n == 0 || errno != EINTR)
-            ok = false;
-    }
-
-    ok = close(fd) == 0 && ok;
-
-    if (ok)
-        fs::rename(temp, path, ec);
-
-    if (!ok || ec)
-    {
-        unlink(temp.c_str());
-        return false;
-    }
-
-    return true;
+    return CZFileUtils::Write(path, data, { .mode = 0600 });
 }
 
 std::string ReadFile(const fs::path &path) noexcept
 {
-    std::ifstream in { path, std::ios::binary };
-    std::stringstream text;
-    text << in.rdbuf();
-    return text.str();
+    return CZFileUtils::Read(path).value_or("");
 }
 
 std::string SafeName(const std::string &name) noexcept
@@ -1098,7 +965,7 @@ std::string SafeName(const std::string &name) noexcept
     for (const char c : name)
         out += c == '/' || c == '\\' || uint8_t(c) < 32 || c == 127 ? '_' : c;
 
-    out = Trim(out);
+    out = CZStringUtils::Trim(out);
 
     while (out.starts_with('.'))
         out.erase(0, 1);
@@ -1143,22 +1010,6 @@ std::string Unescape(std::string_view s) noexcept
             out += s[i];
 
     return out;
-}
-
-std::vector<std::string> Split(std::string_view s, char separator) noexcept
-{
-    std::vector<std::string> out;
-
-    for (size_t i = 0; ; )
-    {
-        const auto end { s.find(separator, i) };
-        out.emplace_back(s.substr(i, end == std::string_view::npos ? end : end - i));
-
-        if (end == std::string_view::npos)
-            return out;
-
-        i = end + 1;
-    }
 }
 
 std::string EncodeFile(std::string_view s) noexcept

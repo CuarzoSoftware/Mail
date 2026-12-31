@@ -13,18 +13,10 @@ namespace ML
 
 using Time = int64_t; ///< Seconds since the epoch
 
-std::string Trim(std::string_view s) noexcept;
-std::string Lower(std::string_view s) noexcept;         ///< Only ASCII letters
 bool StartsWithNoCase(std::string_view s, std::string_view prefix) noexcept;
-
-/// For searching: lowercase, without accents.
-std::string Fold(std::string_view s) noexcept;
 
 /// "3 messages", "1 message".
 std::string Count(size_t n, const char *one, const char *many) noexcept;
-
-/// "2.4 MB".
-std::string SizeText(uint64_t bytes) noexcept;
 
 /* Dates */
 
@@ -112,7 +104,6 @@ std::string SafeName(const std::string &name) noexcept;
 /// A field of a line of fields (no tabs nor new lines).
 std::string Escape(std::string_view s) noexcept;
 std::string Unescape(std::string_view s) noexcept;
-std::vector<std::string> Split(std::string_view s, char separator) noexcept;
 
 /// A name for a file or directory, from any text (and back).
 std::string EncodeFile(std::string_view s) noexcept;

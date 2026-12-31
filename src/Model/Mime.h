@@ -69,8 +69,6 @@ struct Mail
 /// The type of a file by its name ("image/png").
 std::string TypeOf(const std::string &name) noexcept;
 
-std::string DecodeBase64(std::string_view s) noexcept;
-std::string EncodeBase64(std::string_view s, size_t lineLength = 76) noexcept;
 std::string DecodeQuotedPrintable(std::string_view s) noexcept;
 
 /// The subject of an answer ("Re: "), without adding it twice.

@@ -17,6 +17,7 @@
 #include <CZ/Services/SVNotificationsClient.h>
 #include <CZ/Taskd/TDFileMonitor.h>
 #include <CZ/Taskd/TDTask.h>
+#include <CZ/Core/Utils/CZStringUtils.h>
 #include <mutex>
 #include <sys/epoll.h>
 #include <sys/eventfd.h>
@@ -282,7 +283,7 @@ private:
         }
 
         // account/mailbox/uid
-        const auto parts { Split(key, '/') };
+        const auto parts { CZStringUtils::Split(key, '/') };
 
         if (parts.size() != 3 || !m_accounts->find(parts[0]))
             return;

@@ -2,12 +2,9 @@
 #include <App/MailWindow.h>
 #include <CZ/Marco/MApp.h>
 #include <CZ/Marco/MTheme.h>
-#include <CZ/Core/CZTimer.h>
+#include <CZ/Marco/MCommands.h>
 #include <cstdio>
-#include <cstdlib>
-#include <cstring>
 #include <string>
-#include <vector>
 
 using namespace CZ;
 using namespace ML;
@@ -69,25 +66,7 @@ int main(int argc, char **argv)
         App::Handle(request);
 
     // For scripts and tests: commands run a second apart ("new-message,close")
-    std::vector<std::string> commands;
-
-    if (const char *list { getenv("MAIL_COMMANDS") })
-        commands = Split(list, ',');
-
-    CZTimer commandTimer;
-    size_t next { 0 };
-    commandTimer.setCallback([&](CZTimer *timer){
-        if (next >= commands.size())
-            return;
-
-        App::Window().command(commands[next]);
-
-        if (++next < commands.size())
-            timer->start(1000);
-    });
-
-    if (!commands.empty())
-        commandTimer.start(1500);
+    const MCommands::Script script { "MAIL_COMMANDS", [](const std::string &id){ App::Window().command(id); } };
 
     const int code { app->run() };
     App::Unload();

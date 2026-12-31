@@ -11,6 +11,7 @@
 #include <CZ/skia/core/SkRRect.h>
 #include <CZ/skia/core/SkShader.h>
 #include <CZ/skia/effects/SkGradientShader.h>
+#include <CZ/Core/Utils/CZStringUtils.h>
 #include <linux/input-event-codes.h>
 #include <algorithm>
 #include <cmath>
@@ -48,7 +49,7 @@ void Initials::setPerson(const Address &person) noexcept
 
     std::vector<std::string> words;
 
-    for (const std::string &word : Split(person.shown(), ' '))
+    for (const std::string &word : CZStringUtils::Split(person.shown(), ' '))
         if (!word.empty() && (std::isalnum(uint8_t(word[0])) || uint8_t(word[0]) >= 0x80))
             words.push_back(word);
 
@@ -103,7 +104,7 @@ FileChip::FileChip(const std::string &name, uint64_t size, AKNode *parent) noexc
     m_name.setTruncates(true);
     m_name.layout().setMaxWidthPercent(100.f); // Of the chip, not as long as it is
     m_size.setPassive();
-    m_size.setText(SizeText(size));
+    m_size.setText(CZStringUtils::FormatBytes(size));
     m_size.setFontSize(10.f);
     m_size.setTextColor(AKTheme::SecondaryLabel);
     setBackgroundColor(AKTheme::ControlFill);

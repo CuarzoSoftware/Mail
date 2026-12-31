@@ -6,6 +6,7 @@
 #include <CZ/skia/core/SkData.h>
 #include <CZ/skia/core/SkFontMgr.h>
 #include <CZ/skia/core/SkTypeface.h>
+#include <CZ/Core/Utils/CZStringUtils.h>
 #include <algorithm>
 #include <map>
 #include <memory>
@@ -44,14 +45,14 @@ SkFont FontOf(std::string_view families, float size, int weight, bool italic) no
     const SkFontStyle style { weight, SkFontStyle::kNormal_Width, italic ? SkFontStyle::kItalic_Slant : SkFontStyle::kUpright_Slant };
     sk_sp<SkTypeface> face;
 
-    for (std::string family : Split(families, ','))
+    for (std::string family : CZStringUtils::Split(families, ','))
     {
-        family = Trim(family);
+        family = CZStringUtils::Trim(family);
 
         if (family.size() > 1 && (family[0] == '"' || family[0] == '\''))
             family = family.substr(1, family.size() - 2);
 
-        const std::string name { Lower(family) };
+        const std::string name { CZStringUtils::Lower(family) };
 
         // The system's
         if (name == "sans-serif" || name == "system-ui" || name == "ui-sans-serif" || name == "-apple-system" || name == "blinkmacsystemfont" || name == "inter")

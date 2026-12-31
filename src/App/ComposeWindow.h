@@ -176,8 +176,6 @@ private:
 
     std::vector<std::string> m_accounts;
     CZ::MFileChooser m_chooser;
-    std::shared_ptr<CZ::CZEventSource> m_drop;
-    std::string m_dropText;
     std::shared_ptr<int> m_alive { std::make_shared<int>(0) };
 };
 

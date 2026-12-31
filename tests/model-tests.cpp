@@ -1,9 +1,12 @@
 #include <Model/Rich.h>
 #include <Model/Store.h>
+#include <CZ/Core/Utils/CZBase64.h>
+#include <CZ/Core/Utils/CZStringUtils.h>
 #include <cstdio>
 #include <cstdlib>
 #include <unistd.h>
 
+using namespace CZ;
 using namespace ML;
 
 static int s_failed { 0 };
@@ -60,7 +63,7 @@ static void Headers() noexcept
 static void Encodings() noexcept
 {
     for (const std::string s : { "", "a", "ab", "abc", "\0\xff\x10z" })
-        SAME(DecodeBase64(EncodeBase64(s)), s);
+        SAME(CZBase64::Decode(CZBase64::Encode(s, CZBase64::Standard, 76)), s);
 
     SAME(DecodeQuotedPrintable("a=3Db=\r\nc=20"), "a=bc ");
     SAME(DecodeQuotedPrintable("100% =zz ="), "100% =zz ");
@@ -197,7 +200,7 @@ static void Parse() noexcept
     const Mail m { Mail::Parse(source) };
     OK(m.rich);
     OK(m.html.find("café") != std::string::npos);
-    SAME(Trim(m.text), "plain");
+    SAME(CZStringUtils::Trim(m.text), "plain");
     SAME(m.attachments.size(), 2u);
     OK(m.attachments[0].shown);
     SAME(m.attachments[1].name, "café.pdf");

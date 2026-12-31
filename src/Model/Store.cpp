@@ -1,9 +1,11 @@
 #include <Model/Store.h>
+#include <CZ/Core/Utils/CZStringUtils.h>
 #include <algorithm>
 #include <chrono>
 #include <numeric>
 #include <sstream>
 
+using namespace CZ;
 namespace fs = std::filesystem;
 
 namespace ML
@@ -276,7 +278,7 @@ void Store::link() noexcept
                     if (p.email.find('@') == std::string::npos)
                         return;
 
-                    auto &[address, count] { m_people[Lower(p.email)] };
+                    auto &[address, count] { m_people[CZStringUtils::Lower(p.email)] };
                     count += weight;
 
                     if (address.email.empty() || (address.name.empty() && !p.name.empty()))
@@ -376,7 +378,7 @@ size_t Store::unread(const std::string &id, const Mailbox &mailbox) const noexce
 
 std::vector<Address> Store::people(const std::string &typed, size_t max) const noexcept
 {
-    const std::string query { Fold(Trim(typed)) };
+    const std::string query { CZStringUtils::Fold(CZStringUtils::Trim(typed)) };
     std::vector<std::pair<int, Address>> found;
 
     if (query.empty())
@@ -384,7 +386,7 @@ std::vector<Address> Store::people(const std::string &typed, size_t max) const n
 
     for (const auto &[email, person] : m_people)
     {
-        const std::string name { Fold(person.first.name) };
+        const std::string name { CZStringUtils::Fold(person.first.name) };
 
         if (email.starts_with(query) || name.starts_with(query) || name.find(" " + query) != std::string::npos)
             found.emplace_back(person.second, person.first);
@@ -402,7 +404,7 @@ std::vector<Address> Store::people(const std::string &typed, size_t max) const n
 std::vector<std::string> SearchWords(const std::string &typed) noexcept
 {
     std::vector<std::string> out;
-    std::istringstream in { Fold(typed) };
+    std::istringstream in { CZStringUtils::Fold(typed) };
 
     for (std::string word; in >> word; )
         out.push_back(word);
@@ -421,7 +423,7 @@ bool Matches(const Message &m, const std::vector<std::string> &words) noexcept
         for (const Address &a : *list)
             all += "\n" + a.name + "\n" + a.email;
 
-    all = Fold(all);
+    all = CZStringUtils::Fold(all);
     return std::all_of(words.begin(), words.end(), [&all](const std::string &w){ return all.find(w) != std::string::npos; });
 }
 

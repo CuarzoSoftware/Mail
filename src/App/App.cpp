@@ -5,20 +5,20 @@
 #include <CZ/Services/SVAccounts.h>
 #include <CZ/AK/AKApp.h>
 #include <CZ/AK/AKClipboard.h>
-#include <CZ/Core/CZEventSource.h>
 #include <CZ/Core/CZTimer.h>
 #include <CZ/Core/Utils/CZProcess.h>
 #include <CZ/Marco/MApp.h>
 #include <CZ/Marco/Roles/MHelpTag.h>
 #include <CZ/Heaven/Client/HNClient.h>
+#include <CZ/Core/Utils/CZPaths.h>
+#include <CZ/Core/CZFileMonitor.h>
+#include <CZ/Core/Utils/CZStringUtils.h>
 #include <algorithm>
 #include <array>
 #include <cstdio>
 #include <deque>
 #include <map>
 #include <set>
-#include <sys/epoll.h>
-#include <sys/inotify.h>
 #include <unistd.h>
 
 using namespace CZ;
@@ -41,11 +41,10 @@ static Shown s_data;
 static std::deque<Step> s_undo;
 static std::unique_ptr<MailWindow> s_window;
 static std::shared_ptr<SVAccounts> s_accounts;
-static std::shared_ptr<CZEventSource> s_watch;
+static std::vector<std::unique_ptr<CZFileMonitor>> s_monitors;
 static std::unique_ptr<CZTimer> s_reload, s_syncingCheck;
 static std::vector<std::string> s_syncing;
 static std::set<std::string> s_watched;         // Accounts
-static int s_inotify { -1 };
 static std::set<std::string> s_failed;          // Changes: sends that couldn't be, told already
 static fs::path s_filesDir;                     // What's opened with other apps
 
@@ -101,19 +100,25 @@ static void ReadSyncing() noexcept
     OnSyncingChanged().notify();
 }
 
+/// Tells when the task changes something in @p dir.
+static void WatchDir(const fs::path &dir, const std::function<void()> &changed) noexcept
+{
+    std::error_code ec;
+    fs::create_directories(dir, ec);
+    auto monitor { std::make_unique<CZFileMonitor>(dir, [changed](CZFileMonitor*){ changed(); }, 20) };
+    monitor->setFilter([](std::string_view name){ return !name.starts_with('.'); });
+    s_monitors.push_back(std::move(monitor));
+}
+
 static void WatchAccount(const std::string &id) noexcept
 {
-    if (s_inotify < 0 || !s_watched.insert(id).second)
+    if (!s_watched.insert(id).second)
         return;
 
-    std::error_code ec;
     const Files files { id };
 
     for (const fs::path &dir : { files.dir(), files.dir() / "index", files.changesDir() })
-    {
-        fs::create_directories(dir, ec);
-        inotify_add_watch(s_inotify, dir.c_str(), IN_MOVED_TO | IN_DELETE);
-    }
+        WatchDir(dir, []{ s_reload->start(60); });
 }
 
 /// Reads it again, and tells what went wrong.
@@ -143,40 +148,9 @@ static void Watch() noexcept
 {
     s_reload = std::make_unique<CZTimer>([](CZTimer*){ Reload(); });
     s_syncingCheck = std::make_unique<CZTimer>([](CZTimer*){ ReadSyncing(); });
-    s_inotify = inotify_init1(IN_NONBLOCK | IN_CLOEXEC);
-
-    if (s_inotify < 0)
-        return;
-
-    std::error_code ec;
 
     if (const auto dir { SyncingDir() }; !dir.empty())
-    {
-        fs::create_directories(dir, ec);
-        inotify_add_watch(s_inotify, dir.c_str(), IN_MOVED_TO | IN_DELETE);
-    }
-
-    s_watch = CZEventSource::Make(s_inotify, EPOLLIN, CZOwn::Own, [](int fd, UInt32, CZEventSource*){
-        alignas(inotify_event) char buffer[8192];
-        bool changed { false }, syncing { false };
-
-        for (ssize_t n; (n = read(fd, buffer, sizeof(buffer))) > 0; )
-            for (ssize_t i = 0; i < n; )
-            {
-                const auto *event { reinterpret_cast<const inotify_event*>(buffer + i) };
-                const std::string_view name { event->len ? event->name : "" };
-                const bool is { name.ends_with(".syncing") };
-                syncing |= is;
-                changed |= !is;
-                i += ssize_t(sizeof(inotify_event) + event->len);
-            }
-
-        if (changed)
-            s_reload->start(80);
-
-        if (syncing)
-            ReadSyncing();
-    });
+        WatchDir(dir, ReadSyncing);
 
     ReadSyncing();
 }
@@ -203,8 +177,7 @@ void Load() noexcept
 void Unload() noexcept
 {
     s_window.reset(); // Saves what's being written
-    s_watch.reset();
-    s_inotify = -1;
+    s_monitors.clear();
     s_reload.reset();
     s_syncingCheck.reset();
     s_undo.clear();
@@ -476,7 +449,7 @@ void EditSettings(const std::function<void(Settings&)> &change) noexcept
 
 bool OpenFile(const Attachment &file) noexcept
 {
-    const std::string type { TypeOf(file.name) }, name { Lower(file.name) };
+    const std::string type { TypeOf(file.name) }, name { CZStringUtils::Lower(file.name) };
 
     // Nothing that would run just by being opened
     for (const char *end : { ".desktop", ".sh", ".appimage", ".run", ".exe", ".msi", ".bat", ".cmd", ".com", ".scr", ".jar", ".py", ".pl", ".rb", ".js", ".vbs", ".ps1", ".bin", ".deb", ".rpm", ".flatpakref" })
@@ -487,8 +460,8 @@ bool OpenFile(const Attachment &file) noexcept
 
     if (s_filesDir.empty())
     {
-        const char *runtime { getenv("XDG_RUNTIME_DIR") };
-        s_filesDir = (runtime ? fs::path(runtime) : fs::temp_directory_path(ec)) / ("cz-mail-files-" + std::to_string(getpid()));
+        const fs::path runtime { CZPaths::Runtime() };
+        s_filesDir = (runtime.empty() ? fs::temp_directory_path(ec) : runtime) / ("cz-mail-files-" + std::to_string(getpid()));
     }
 
     static int n { 0 };
@@ -546,19 +519,12 @@ void InitMenuBar() noexcept
 
     // Quit (the bar, Ctrl+Q): the messages being written are kept or not, as the user says
     app->setQuitHandler([]{ Window().finishComposers([]{ MApp::Get()->exit(); }); });
-    app->setAbout(MAboutWindow::Info {
-            .name = "Mail",
-            .version = APP_VERSION,
-            .description = "Receive, organize and send the email of your accounts, all in one place. It keeps checking for new messages even while it’s closed.",
-            .details = {
-                { "Developer", "Eduardo Hopperdietzel" },
-                { "Contact", "ehopperdietzel@gmail.com", "mailto:ehopperdietzel@gmail.com" },
-                { "Source Code", "github.com/CuarzoSoftware/Mail", "https://github.com/CuarzoSoftware/Mail" },
-                { "Report a Bug", "Issues on GitHub", "https://github.com/CuarzoSoftware/Mail/issues" },
-                { "License", "GNU LGPL 2.1", "https://github.com/CuarzoSoftware/Mail/blob/main/LICENSE" },
-                { "Part of", "Cuarzo Desktop", "https://github.com/CuarzoSoftware/Cuarzo" } },
-            .copyright = "Copyright © 2026 Eduardo Hopperdietzel",
-            .icon = "internet-mail" });
+    MAboutWindow::Info about { MAboutWindow::Info::Cuarzo("Mail") };
+    about.name = "Mail";
+    about.version = APP_VERSION;
+    about.description = "Receive, organize and send the email of your accounts, all in one place. It keeps checking for new messages even while it’s closed.";
+    about.icon = "internet-mail";
+    app->setAbout(about);
 
     // The bar's own "Settings…" item, in the menu with the app's name ("About" is MApp's)
     if (auto heaven { app->heaven() })

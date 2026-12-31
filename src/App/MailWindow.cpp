@@ -22,6 +22,7 @@
 #include <CZ/Core/Events/CZWindowStateEvent.h>
 #include <linux/input-event-codes.h>
 #include <CZ/skia/core/SkRRect.h>
+#include <CZ/Core/Utils/CZStringUtils.h>
 #include <algorithm>
 #include <cmath>
 #include <unordered_map>
@@ -290,27 +291,15 @@ void MailWindow::buildLayout() noexcept
 
     /* Dragging messages to a mailbox */
 
-    m_drag.setPassive();
-    m_drag.layout().setPositionType(YGPositionTypeAbsolute);
-    m_drag.layout().setHeight(18.f);
-    m_drag.layout().setPadding(YGEdgeHorizontal, 8.f);
-    m_drag.layout().setAlignItems(YGAlignCenter);
-    m_drag.setBackgroundColor(AKTheme::ControlAccent);
-    m_drag.setVisible(false);
-    m_dragText.setFontSize(11.f);
-    m_dragText.setTextColor(AKTheme::White);
-
     m_list.onDrag = [this](SkPoint pos){
         if (!m_drag.visible())
         {
             const auto keys { m_list.selectedKeys() };
             const Message *m { keys.empty() ? nullptr : App::Data().message(keys.front()) };
-            m_dragText.setText(keys.size() == 1 && m ? Cut(m->subject.empty() ? "(No Subject)" : m->subject, 40) : Count(keys.size(), "message", "messages"));
-            m_drag.setVisible(true);
+            m_drag.show(keys.size() == 1 && m ? Cut(m->subject.empty() ? "(No Subject)" : m->subject, 40) : Count(keys.size(), "message", "messages"));
         }
 
-        m_drag.layout().setPosition(YGEdgeLeft, pos.x() - float(worldRect().x()) + 12.f);
-        m_drag.layout().setPosition(YGEdgeTop, pos.y() - float(worldRect().y()) + 8.f);
+        m_drag.moveTo(pos);
         m_dropKey.clear();
 
         const AKSidebarItem *target { m_mailboxes.setDropTargetAt(pos, [this](const AKSidebarItem &item){
@@ -563,7 +552,7 @@ void MailWindow::reloadSidebar() noexcept
                 if (m.parent == parent && m.role == Role::None && m.name != parent)
                     here.push_back(&m);
 
-            std::sort(here.begin(), here.end(), [](const Mailbox *x, const Mailbox *y){ return Fold(x->title) < Fold(y->title); });
+            std::sort(here.begin(), here.end(), [](const Mailbox *x, const Mailbox *y){ return CZStringUtils::Fold(x->title) < CZStringUtils::Fold(y->title); });
 
             for (const Mailbox *m : here)
             {
@@ -747,7 +736,7 @@ void MailWindow::reloadList() noexcept
 void MailWindow::updateStatus() noexcept
 {
     const App::Shown &data { App::Data() };
-    const bool searching { !Trim(m_search.text()).empty() };
+    const bool searching { !CZStringUtils::Trim(m_search.text()).empty() };
     m_title.setText(searching ? "Searching “" + titleOf(m_place) + "”" : titleOf(m_place));
     size_t total { 0 }, unread { 0 };
 
@@ -1338,7 +1327,7 @@ void MailWindow::nameMailbox(const Place &place, bool rename) noexcept
     const std::string parent { box && box->role == Role::None ? box->title : "" };
     const std::string name { box ? box->name : "" };
     const auto named { [=, this](const std::string &typed){
-        const std::string text { Trim(typed) };
+        const std::string text { CZStringUtils::Trim(typed) };
 
         if (text.empty())
             return;
@@ -1572,7 +1561,7 @@ void MailWindow::openSettings() noexcept
     editor.layout().setMargin(YGEdgeAll, 7.f);
     editor.setText(settings.signature);
     const auto keep { [&editor]{
-        if (const std::string text { Trim(editor.text()) }; text != App::Data().settings.signature)
+        if (const std::string text { CZStringUtils::Trim(editor.text()) }; text != App::Data().settings.signature)
             App::EditSettings([&text](Settings &s){ s.signature = text; });
         return true;
     } };
