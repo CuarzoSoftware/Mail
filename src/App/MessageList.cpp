@@ -13,6 +13,8 @@
 #include <xkbcommon/xkbcommon-names.h>
 #include <xkbcommon/xkbcommon.h>
 #include <algorithm>
+#include <string_view>
+#include <unordered_map>
 
 using namespace CZ;
 
@@ -177,15 +179,25 @@ void MessageList::setItems(std::vector<Item> items) noexcept
 
     m_items = std::move(items);
 
-    // A conversation with a new message is still the same one
-    for (const std::string &id : AKSelection::Ids(m_selection.selected()))
-        if (const std::string now { itemOf(id) }; !now.empty() && now != id)
-            m_selection.rename(id, now);
-
     std::vector<std::string> ids;
+    ids.reserve(m_items.size());
 
     for (const Item &item : m_items)
         ids.push_back(item.id);
+
+    // A conversation with a new message is still the same one
+    if (const auto selected { AKSelection::Ids(m_selection.selected()) }; !selected.empty())
+    {
+        std::unordered_map<std::string_view, const std::string*> itemOfKey; // Many may be selected
+
+        for (const Item &item : m_items)
+            for (const std::string &key : item.keys)
+                itemOfKey.emplace(key, &item.id);
+
+        for (const std::string &id : selected)
+            if (const auto now { itemOfKey.find(id) }; now != itemOfKey.end() && *now->second != id)
+                m_selection.rename(id, *now->second);
+    }
 
     setRows(std::move(ids));
 }
